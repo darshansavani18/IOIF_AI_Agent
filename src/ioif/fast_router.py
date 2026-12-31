@@ -1,0 +1,637 @@
+"""Deterministic provider-agnostic fast-path intent router for common desktop actions.
+
+Ensures EVERY configured brain (Gemini, Groq, OpenRouter, Local Ollama) performs
+common desktop tasks identically, instantaneously, and without LLM JSON drift,
+while still respecting `available_actions` permissions and IOIF Invariant I2 gates.
+"""
+
+from __future__ import annotations
+
+import re
+import urllib.parse
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from actions.translit import resolve_contact_name, resolve_indic_search_term
+from ioif.models import BackendType, RiskTier
+
+_QUESTION_PREFIX_RE = re.compile(
+    r"^\s*(what|why|how|when|where|who|which|explain|define|describe|tell me about|"
+    r"write\s+(?:a\s+)?(?:code|python|java|js|essay|story|poem)|compare|difference)\b",
+    re.IGNORECASE,
+)
+
+# WhatsApp FILE sharing patterns:
+#  - "now share the Coursera F1.pdf file to the Dharm in whatsapp from D:\"
+#  - "send D:\report.pdf to Dharm on whatsapp"
+#  - "share notes.docx with Dharm on whatsapp"
+#  - "send C:\Users\me\photo.png to +919876543210 on whatsapp saying check this"
+_WA_FILE_RE = re.compile(
+    r"^\s*(?:now\s+)?(?:please\s+)?(?:share|send|attach|forward)\s+(?:the\s+)?"
+    r"[\"']?(?P<file>(?:[A-Za-z]:\\)?[^\"']+?\.[A-Za-z0-9]{1,8})[\"']?"
+    r"(?:\s+file)?\s+(?:to|with)\s+(?:the\s+)?"
+    r"(?P<target>[A-Za-z0-9 +\-_]{1,40}?)"
+    r"(?:\s+(?:on|in|via)\s+whatsapp)?"
+    r"(?:\s+from\s+[\"']?(?P<dir>[A-Za-z]:\\[^\"']*)[\"']?)?"
+    r"(?:\s+(?:on|in|via)\s+whatsapp)?"
+    r"(?:\s+(?:with\s+caption|saying)\s+[\"']?(?P<caption>.+?)[\"']?)?\s*$",
+    re.IGNORECASE,
+)
+
+# WhatsApp patterns:
+#  - "send hi message to Dharm on whatsapp"
+#  - "open whatsapp and send hii to Dharm"
+#  - "message Dharm hello on whatsapp"
+#  - "whatsapp Dharm saying hi"
+_WA_SEND_RE = re.compile(
+    r"^\s*(?:(?:open|launch|focus)\s+(?:the\s+)?whatsapp(?:\s+app(?:lication)?)?\s+(?:and|then)\s+)?"
+    r"(?:send|write|type|drop)\s+(?:a\s+)?(?:(?:message|msg|text)\s+)?"
+    r"[\"']?(?P<msg>.+?)[\"']?"
+    r"(?:\s+(?:message|msg|text))?\s+to\s+(?P<target>[A-Za-z0-9 +\-_]{1,40}?)"
+    r"(?:\s+(?:on|in|via)\s+whatsapp)?\s*$",
+    re.IGNORECASE,
+)
+_WA_MSG_TO_RE = re.compile(
+    r"^\s*(?:(?:open|launch|focus)\s+(?:the\s+)?whatsapp(?:\s+app(?:lication)?)?\s+(?:and|then)\s+)?"
+    r"(?:message|msg|text|whatsapp)\s+(?P<target>[A-Za-z0-9 +\-_]{1,40}?)\s+"
+    r"(?:saying|that|:)?\s*[\"']?(?P<msg>.+?)[\"']?"
+    r"(?:\s+(?:on|in|via)\s+whatsapp)?\s*$",
+    re.IGNORECASE,
+)
+
+# YouTube / Google search in browser:
+#  - "open new tab in chrome and open youtube.com and then search virat kohli"
+#  - "search virat kohli on youtube"
+#  - "search python tutorial on google in chrome"
+_YT_SEARCH_RE = re.compile(
+    r"(?:open\s+(?:a\s+)?new\s+tab\s+in\s+(?P<browser1>chrome|edge|firefox|brave)\s+and\s+)?"
+    r"(?:(?:open|go\s+to)\s+(?:the\s+)?youtube(?:\.com)?\s+(?:and\s+(?:then\s+)?)?)?"
+    r"search\s+(?:for\s+)?[\"']?(?P<query>.+?)[\"']?"
+    r"(?:\s+(?:on|in)\s+(?:the\s+)?(?P<site>youtube|google))?"
+    r"(?:\s+(?:in|on|using)\s+(?P<browser2>chrome|edge|firefox|brave))?\s*$",
+    re.IGNORECASE,
+)
+
+# Direct URL open: "open youtube.com", "open https://github.com in chrome"
+_OPEN_URL_RE = re.compile(
+    r"^\s*(?:open|go\s+to|visit|launch)\s+"
+    r"(?:(?:a\s+)?new\s+tab\s+(?:in\s+(?P<browser1>chrome|edge|firefox|brave)\s+)?(?:and\s+)?(?:open\s+)?)?"
+    r"(?P<url>(?:https?://)?[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?(?:\.[a-z]{2,})+(?:/\S*)?)"
+    r"(?:\s+(?:in|on|using)\s+(?P<browser2>chrome|edge|firefox|brave))?\s*$",
+    re.IGNORECASE,
+)
+
+# Simple screenshot: "take screenshot", "capture screen", "take screentshot again"
+_SCREENSHOT_RE = re.compile(
+    r"^\s*(?:take|capture|grab)\s+(?:a\s+)?(?:screen\s*shot|screentshot|screen)"
+    r"(?:\s+(?:again|now|please))?\s*$",
+    re.IGNORECASE,
+)
+
+# Running apps list: "list running apps", "show open windows"
+_LIST_APPS_RE = re.compile(
+    r"^\s*(?:list|show|get)\s+(?:all\s+)?(?:my\s+)?(?:running|open)\s+(?:apps|applications|windows)\s*$",
+    re.IGNORECASE,
+)
+
+# Focus window: "focus whatsapp", "switch to chrome"
+_FOCUS_RE = re.compile(
+    r"^\s*(?:focus|switch\s+to|bring\s+up)\s+(?:the\s+)?(?P<title>[A-Za-z0-9 _\-]{2,40}?)"
+    r"(?:\s+(?:app|window))?\s*$",
+    re.IGNORECASE,
+)
+
+# Play/open actual YouTube video (resolves /watch?v=... directly, zero pixel clicking!).
+_EN_PLAY_YT_RE = re.compile(
+    r"^\s*(?:open|play|watch|start)\s+(?:the\s+)?"
+    r"(?:(?P<latest>new|newest|latest|recent)\s+)?video\s+(?:of|by|for|about)\s+"
+    r"(?P<query>.+?)(?:\s+(?:on|in)\s+youtube)?(?:\s+(?:in|on)\s+(?P<browser>chrome|edge|firefox|brave))?[.\s!]*$",
+    re.IGNORECASE,
+)
+_EN_PLAY_YT_ALT_RE = re.compile(
+    r"^\s*(?:play|watch)\s+(?P<query>.+?)\s+(?:on|in)\s+youtube"
+    r"(?:\s+(?:in|on)\s+(?P<browser>chrome|edge|firefox|brave))?[.\s!]*$",
+    re.IGNORECASE,
+)
+_INDIC_PLAY_VIDEO_RE = re.compile(
+    r"(?P<query>[\u0A80-\u0AFF\u0900-\u097FA-Za-z0-9 ]{2,80}?)"
+    r"\s*(?:નો|નું|ની|ના|का|की|के)?\s*"
+    r"(?:(?P<latest>નવો|નવું|નવી|તાજો|લેટેસ્ટ|नया|नवीन|लेटेस्ट)\s+)?"
+    r"(?:વીડિયો|વિડિયો|વિડીયો|वीडियो|विडीयो)\s*"
+    r"(?:ઓપન\s*કરો|ચલાવો|ખોલો|પ્લે\s*કરો|બતાવો|खोलो|चलाओ|प्ले\s*करो|दिखाओ)",
+    re.IGNORECASE,
+)
+
+# Gujarati & Hindi single-step voice command patterns (provider-agnostic parity!).
+_GU_COMPOUND_RE = re.compile(r"\s+(?:અને|પછી|तथा|और|फिर)\s+")
+_GU_WA_RE = re.compile(
+    r"^\s*(?P<target>[\u0A80-\u0AFFA-Za-z0-9 ]{1,25}?)\s*ને\s+"
+    r"(?:વોટ્સએપ|વૉટ્સએપ|whatsapp)(?:\s*(?:માં|પર|ઉપર))?\s+"
+    r"(?P<msg>.+?)"
+    r"(?:\s+(?:મેસેજ|સંદેશ))?(?:\s+(?:મોકલો|મોકલ|મોકલ્યો|મોકલજો|લખો|કરો))?[.\s!]*$",
+    re.IGNORECASE,
+)
+_HI_WA_RE = re.compile(
+    r"^\s*(?P<target>[\u0900-\u097FA-Za-z0-9 ]{1,25}?)\s*को\s+"
+    r"(?:व्हाट्सएप|वाट्सएप|whatsapp)(?:\s*(?:पर|में))?\s+"
+    r"(?P<msg>.+?)"
+    r"(?:\s+(?:मैसेज|संदेश))?(?:\s+(?:भेजो|भेज|भेजिए|लिखो|करो))?[.\s!।]*$",
+    re.IGNORECASE,
+)
+_INDIC_SCREENSHOT_RE = re.compile(
+    r"^\s*(?:સ્ક્રીન\s*શ[ોૉ]ટ|સ્ક્રીન|स्क्रीन\s*शॉट|स्क्रीन)\s*"
+    r"(?:લો|લેજો|કેપ્ચર\s*કરો|લ્યો|लो|लेना|कैप्चर\s*करो)?[.\s!।]*$",
+    re.IGNORECASE,
+)
+_INDIC_APP_MAP: dict[str, str] = {
+    "ક્રોમ": "chrome",
+    "ગૂગલ ક્રોમ": "chrome",
+    "વોટ્સએપ": "whatsapp",
+    "વૉટ્સએપ": "whatsapp",
+    "નોટપેડ": "notepad",
+    "કેલ્ક્યુલેટર": "calc",
+    "એજ": "edge",
+    "એક્સેલ": "excel",
+    "વર્ડ": "word",
+    "સેટિંગ્સ": "settings",
+    "क्रोम": "chrome",
+    "व्हाट्सएप": "whatsapp",
+    "वाट्सएप": "whatsapp",
+    "नोटपैड": "notepad",
+    "कैलकुलेटर": "calc",
+    "एज": "edge",
+    "सेटिंग्स": "settings",
+}
+_INDIC_OPEN_APP_RE = re.compile(
+    r"^\s*(?P<app>[\u0A80-\u0AFF\u0900-\u097F ]{2,20}?)\s+"
+    r"(?:ખોલો|ઓપન\s*કરો|ચાલુ\s*કરો|શરૂ\s*કરો|खोलो|ओपन\s*करो|चालू\s*करो)[.\s!।]*$",
+    re.IGNORECASE,
+)
+_INDIC_YT_SEARCH_RE = re.compile(
+    r"^\s*(?:(?:યુટ્યુબ|યૂટ્યૂબ|यूट्यूब)(?:\s*(?:માં|પર|માટે|में|पर))?)\s+"
+    r"(?P<query>.+?)\s+"
+    r"(?:સર્ચ\s*કરો|શોધો|ઓપન\s*કરો|ખોલો|सर्च\s*करो|ढूंढो|खोलो)[.\s!।]*$",
+    re.IGNORECASE,
+)
+_INDIC_WEB_SEARCH_RE = re.compile(
+    r"^\s*(?:(?:ગૂગલ|ક્રોમ|गूगल|क्रोम)(?:\s*(?:માં|પર|में|पर))?\s+)?"
+    r"(?P<query>.+?)\s+"
+    r"(?:(?:ગૂગલ|ક્રોમ|गूगल|क्रोम)(?:\s*(?:માં|પર|में|पर))?\s+)?"
+    r"(?:સર્ચ\s*કરો|શોધો|सर्च\s*करो|खोजो|ढूंढो)[.\s!।]*$",
+    re.IGNORECASE,
+)
+_EN_GOOGLE_SEARCH_RE = re.compile(
+    r"^\s*(?:search\s+(?:for\s+)?(?:the\s+)?|google\s+(?:the\s+)?)[\"']?(?P<query>.+?)[\"']?"
+    r"(?:\s+(?:on|in)\s+(?:google|chrome|edge|firefox|brave))?[.\s!]*$",
+    re.IGNORECASE,
+)
+
+# Simple app launch: "open chrome", "launch notepad", "open calculator"
+_KNOWN_APP_NAMES: dict[str, str] = {
+    "chrome": "chrome",
+    "google chrome": "chrome",
+    "edge": "edge",
+    "msedge": "edge",
+    "microsoft edge": "edge",
+    "firefox": "firefox",
+    "brave": "brave",
+    "notepad": "notepad",
+    "calc": "calc",
+    "calculator": "calc",
+    "explorer": "explorer",
+    "file explorer": "explorer",
+    "paint": "mspaint",
+    "mspaint": "mspaint",
+    "vscode": "vscode",
+    "vs code": "vscode",
+    "code": "vscode",
+    "word": "word",
+    "excel": "excel",
+    "powerpoint": "powerpoint",
+    "ppt": "powerpoint",
+    "whatsapp": "whatsapp",
+    "whatsapp app": "whatsapp",
+    "whatsapp application": "whatsapp",
+    "settings": "settings",
+    "camera": "camera",
+    "spotify": "spotify",
+    "discord": "discord",
+    "telegram": "telegram",
+    "vlc": "vlc",
+    "zoom": "zoom",
+    "teams": "teams",
+    "chatgpt": "ChatGPT",
+    "chatgpt classic": "ChatGPT Classic",
+    "canva": "Canva",
+    "notion": "Notion",
+    "slack": "Slack",
+    "photos": "Photos",
+    "snipping tool": "Snipping Tool",
+    "clock": "Clock",
+    "store": "Microsoft Store",
+    "microsoft store": "Microsoft Store",
+    "task manager": "taskmgr",
+    "taskmgr": "taskmgr",
+    "terminal": "terminal",
+    "cmd": "cmd",
+    "command prompt": "cmd",
+    "powershell": "powershell",
+}
+_OPEN_APP_RE = re.compile(
+    r"^\s*(?:open|launch|start)\s+(?:the\s+)?(?P<app>[A-Za-z ]{2,28}?)[.\s!]*$",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class FastActionPlan:
+    backend: BackendType
+    action: str
+    params: dict[str, Any]
+    risk_tier: RiskTier
+    thought: str
+    summary: str
+
+
+def _has(
+    available_actions: Mapping[BackendType, frozenset[str]],
+    backend: BackendType,
+    action: str,
+) -> bool:
+    return action in available_actions.get(backend, frozenset())
+
+
+def _is_phone(target: str) -> bool:
+    digits = re.sub(r"[^\d]", "", target)
+    return len(digits) >= 8 and not re.search(r"[A-Za-z]", target)
+
+
+def try_route_fast_action(
+    instruction: str,
+    available_actions: Mapping[BackendType, frozenset[str]],
+) -> FastActionPlan | None:
+    """Return a deterministic single-step plan for unambiguous desktop tasks, else None."""
+    text = instruction.strip()
+    if not text or _QUESTION_PREFIX_RE.match(text):
+        return None
+
+    low = text.lower()
+
+    # 0a) Gujarati / Hindi direct YouTube video play (skip only if WhatsApp is also requested).
+    if (
+        _has(available_actions, BackendType.API, "play_youtube_video")
+        and "whatsapp" not in low
+        and "વોટ્સએપ" not in text
+        and "व्हाट्सएप" not in text
+    ):
+        m_ind_vid = _INDIC_PLAY_VIDEO_RE.search(text)
+        if m_ind_vid:
+            raw_q = m_ind_vid.group("query").strip()
+            raw_q = re.sub(r"^.*?(?:તેમાં|એમાં|પર|માં|में|पर)\s+", "", raw_q).strip()
+            raw_q = re.sub(r"^(?:યુટ્યુબ|યૂટ્યૂબ|यूट्यूब|ક્રોમ|क्रोम)\s*", "", raw_q).strip()
+            is_latest = bool(m_ind_vid.group("latest"))
+            if raw_q:
+                return FastActionPlan(
+                    backend=BackendType.API,
+                    action="play_youtube_video",
+                    params={"query": raw_q, "browser": "chrome", "latest": is_latest},
+                    risk_tier=RiskTier.REVERSIBLE,
+                    thought=(
+                        f"Direct YouTube /watch?v=... lookup for {raw_q!r} (latest={is_latest})."
+                    ),
+                    summary=(
+                        f"Opened {'latest ' if is_latest else ''}YouTube video for {raw_q!r}."
+                    ),
+                )
+
+    # 0) Gujarati / Hindi single-step voice commands (skip if compound 'અને'/'और').
+    if not _GU_COMPOUND_RE.search(text):
+        if _has(available_actions, BackendType.API, "send_whatsapp_message"):
+            m_ind_wa = _GU_WA_RE.match(text) or _HI_WA_RE.match(text)
+            if m_ind_wa:
+                raw_target = m_ind_wa.group("target").strip()
+                msg = m_ind_wa.group("msg").strip().rstrip(".।!")
+                resolved_target = resolve_contact_name(raw_target)
+                if resolved_target and msg:
+                    params_ind: dict[str, Any] = {
+                        "contact": resolved_target,
+                        "message": msg,
+                        "send": True,
+                    }
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="send_whatsapp_message",
+                        params=params_ind,
+                        risk_tier=RiskTier.IRREVERSIBLE,
+                        thought=(
+                            f"Gujarati/Hindi voice WhatsApp send: {raw_target!r} -> "
+                            f"{resolved_target!r} (provider-agnostic)."
+                        ),
+                        summary=f"Sent WhatsApp message {msg!r} to {resolved_target}.",
+                    )
+
+        if _INDIC_SCREENSHOT_RE.match(text) and _has(
+            available_actions, BackendType.VISION, "capture_screen"
+        ):
+            return FastActionPlan(
+                backend=BackendType.VISION,
+                action="capture_screen",
+                params={"path": "screen_latest.png"},
+                risk_tier=RiskTier.READ_ONLY,
+                thought="Direct screen capture requested (Gujarati/Hindi voice).",
+                summary="Captured the live screen to screen_latest.png.",
+            )
+
+        if _has(available_actions, BackendType.API, "search_web") or _has(
+            available_actions, BackendType.API, "open_url"
+        ):
+            m_ind_yt = _INDIC_YT_SEARCH_RE.match(text)
+            if m_ind_yt:
+                q_raw = m_ind_yt.group("query").strip()
+                q_ind = resolve_indic_search_term(q_raw) or q_raw
+                if q_ind:
+                    if _has(available_actions, BackendType.API, "search_web"):
+                        return FastActionPlan(
+                            backend=BackendType.API,
+                            action="search_web",
+                            params={"query": q_ind, "site": "youtube", "browser": "chrome"},
+                            risk_tier=RiskTier.REVERSIBLE,
+                            thought="Direct YouTube search (Gujarati/Hindi voice, UTF-8 safe).",
+                            summary=f"Opened YouTube search for {q_ind!r}.",
+                        )
+                    enc = urllib.parse.quote_plus(q_ind)
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="open_url",
+                        params={"url": f"https://www.youtube.com/results?search_query={enc}"},
+                        risk_tier=RiskTier.REVERSIBLE,
+                        thought="Direct YouTube search (Gujarati/Hindi voice).",
+                        summary=f"Opened YouTube search for {q_ind!r}.",
+                    )
+
+            m_ind_web = _INDIC_WEB_SEARCH_RE.match(text)
+            if m_ind_web:
+                q_raw = m_ind_web.group("query").strip()
+                q_resolved = resolve_indic_search_term(q_raw)
+                # Known tech/brand names (e.g. 'ઓડું' -> 'Odoo') & ASCII fire instantaneously;
+                # unseen Indic queries fall through to the LLM (using safe api:search_web).
+                if q_resolved:
+                    if _has(available_actions, BackendType.API, "search_web"):
+                        return FastActionPlan(
+                            backend=BackendType.API,
+                            action="search_web",
+                            params={"query": q_resolved, "site": "google", "browser": "chrome"},
+                            risk_tier=RiskTier.REVERSIBLE,
+                            thought=(
+                                f"Direct Google search (Gujarati/Hindi voice): "
+                                f"{q_raw!r} -> {q_resolved!r} (exact UTF-8 encoding)."
+                            ),
+                            summary=f"Searched Google for {q_resolved!r} in Chrome.",
+                        )
+                    enc = urllib.parse.quote_plus(q_resolved)
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="open_url",
+                        params={
+                            "url": f"https://www.google.com/search?q={enc}",
+                            "browser": "chrome",
+                        },
+                        risk_tier=RiskTier.REVERSIBLE,
+                        thought=f"Direct Google search: {q_raw!r} -> {q_resolved!r}.",
+                        summary=f"Searched Google for {q_resolved!r} in Chrome.",
+                    )
+
+        if _has(available_actions, BackendType.API, "open_app"):
+            m_ind_app = _INDIC_OPEN_APP_RE.match(text)
+            if m_ind_app:
+                raw_app = m_ind_app.group("app").strip()
+                mapped_app = _INDIC_APP_MAP.get(raw_app)
+                if mapped_app:
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="open_app",
+                        params={"app": mapped_app},
+                        risk_tier=RiskTier.REVERSIBLE,
+                        thought=f"Launching {mapped_app!r} (Gujarati/Hindi voice).",
+                        summary=f"Opened {mapped_app}.",
+                    )
+
+    # 1) WhatsApp file sharing & text messaging (only when whatsapp is explicitly mentioned).
+    if "whatsapp" in low:
+        if _has(available_actions, BackendType.API, "send_whatsapp_file"):
+            m_file = _WA_FILE_RE.match(text)
+            if m_file:
+                raw_file = m_file.group("file").strip()
+                raw_dir = (m_file.group("dir") or "").strip()
+                target = m_file.group("target").strip()
+                caption = (m_file.group("caption") or "").strip()
+                if raw_file and target and target.lower() not in {"whatsapp", "app"}:
+                    if raw_dir and not re.match(r"^[A-Za-z]:[\\/]", raw_file):
+                        sep = "" if raw_dir.endswith(("\\", "/")) else "\\"
+                        full_path = f"{raw_dir}{sep}{raw_file}"
+                    else:
+                        full_path = raw_file
+                    draft = bool(re.search(r"\bdraft\b", low))
+                    params = {"file_path": full_path, "send": not draft}
+                    if caption:
+                        params["caption"] = caption
+                    if _is_phone(target):
+                        params["phone"] = target
+                    else:
+                        params["contact"] = target
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="send_whatsapp_file",
+                        params=params,
+                        risk_tier=RiskTier.IRREVERSIBLE,
+                        thought=(
+                            f"Native clipboard (CF_HDROP) file share of {full_path!r} "
+                            f"to {target!r} on WhatsApp."
+                        ),
+                        summary=(
+                            f"{'Drafted' if draft else 'Shared'} file {full_path!r} "
+                            f"with {target} on WhatsApp."
+                        ),
+                    )
+
+        if _has(available_actions, BackendType.API, "send_whatsapp_message"):
+            match = _WA_SEND_RE.match(text) or _WA_MSG_TO_RE.match(text)
+            if match:
+                msg = match.group("msg").strip()
+                target = match.group("target").strip()
+                if msg and target and target.lower() not in {"whatsapp", "app"}:
+                    draft = bool(re.search(r"\bdraft\b", low))
+                    params = {"message": msg, "send": not draft}
+                    if _is_phone(target):
+                        params["phone"] = target
+                    else:
+                        params["contact"] = target
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="send_whatsapp_message",
+                        params=params,
+                        risk_tier=RiskTier.IRREVERSIBLE,
+                        thought=f"Keyboard-first WhatsApp send to {target!r} (provider-agnostic).",
+                        summary=(
+                            f"{'Drafted' if draft else 'Sent'} WhatsApp message "
+                            f"{msg!r} to {target}."
+                        ),
+                    )
+
+    # 2) Simple screenshot request.
+    if _SCREENSHOT_RE.match(text) and _has(available_actions, BackendType.VISION, "capture_screen"):
+        return FastActionPlan(
+            backend=BackendType.VISION,
+            action="capture_screen",
+            params={"path": "screen_latest.png"},
+            risk_tier=RiskTier.READ_ONLY,
+            thought="Direct screen capture requested.",
+            summary="Captured the live screen to screen_latest.png.",
+        )
+
+    # 3) List running apps / open windows.
+    if _LIST_APPS_RE.match(text) and _has(available_actions, BackendType.API, "list_running_apps"):
+        return FastActionPlan(
+            backend=BackendType.API,
+            action="list_running_apps",
+            params={},
+            risk_tier=RiskTier.READ_ONLY,
+            thought="Listing visible running Windows apps.",
+            summary="Listed currently open desktop windows.",
+        )
+
+    # 4) Play/open actual YouTube video directly (/watch?v=...) OR search page.
+    if _has(available_actions, BackendType.API, "play_youtube_video"):
+        m_play = _EN_PLAY_YT_RE.match(text) or _EN_PLAY_YT_ALT_RE.match(text)
+        if m_play:
+            query = m_play.group("query").strip()
+            latest = bool(m_play.groupdict().get("latest"))
+            browser = (m_play.group("browser") or "").strip().lower()
+            if query:
+                p_vid: dict[str, Any] = {"query": query, "latest": latest}
+                if browser:
+                    p_vid["browser"] = browser
+                return FastActionPlan(
+                    backend=BackendType.API,
+                    action="play_youtube_video",
+                    params=p_vid,
+                    risk_tier=RiskTier.REVERSIBLE,
+                    thought=f"Resolving real YouTube video URL for {query!r} (latest={latest}).",
+                    summary=f"Opened {'latest ' if latest else ''}YouTube video for {query!r}.",
+                )
+
+    if ("search" in low or low.startswith("google ")) and (
+        _has(available_actions, BackendType.API, "search_web")
+        or _has(available_actions, BackendType.API, "open_url")
+    ):
+        m_yt = _YT_SEARCH_RE.match(text)
+        if m_yt and (m_yt.group("site") or "youtube" in low or "google" in low):
+            query = m_yt.group("query").strip()
+            site = (m_yt.group("site") or ("youtube" if "youtube" in low else "google")).lower()
+            browser = (m_yt.group("browser1") or m_yt.group("browser2") or "").strip().lower()
+            if query:
+                if _has(available_actions, BackendType.API, "search_web") and site == "google":
+                    params_sw: dict[str, Any] = {"query": query, "site": site}
+                    if browser:
+                        params_sw["browser"] = browser
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="search_web",
+                        params=params_sw,
+                        risk_tier=RiskTier.REVERSIBLE,
+                        thought=f"Direct {site} search in {browser or 'default browser'}.",
+                        summary=f"Opened {site.title()} search for {query!r}.",
+                    )
+                encoded = urllib.parse.quote_plus(query)
+                url = (
+                    f"https://www.youtube.com/results?search_query={encoded}"
+                    if site == "youtube"
+                    else f"https://www.google.com/search?q={encoded}"
+                )
+                params = {"url": url}
+                if browser:
+                    params["browser"] = browser
+                return FastActionPlan(
+                    backend=BackendType.API,
+                    action="open_url",
+                    params=params,
+                    risk_tier=RiskTier.REVERSIBLE,
+                    thought=f"Direct {site} search URL in {browser or 'default browser'}.",
+                    summary=f"Opened {site.title()} search for {query!r}.",
+                )
+        m_en_g = _EN_GOOGLE_SEARCH_RE.match(text)
+        if m_en_g and _has(available_actions, BackendType.API, "search_web"):
+            query = m_en_g.group("query").strip()
+            if query and not re.search(r"\b(file|folder|dir|disk|pc|computer|whatsapp)\b", low):
+                return FastActionPlan(
+                    backend=BackendType.API,
+                    action="search_web",
+                    params={"query": query, "site": "google", "browser": "chrome"},
+                    risk_tier=RiskTier.REVERSIBLE,
+                    thought=f"Direct Google search for {query!r} (exact UTF-8 encoding).",
+                    summary=f"Searched Google for {query!r} in Chrome.",
+                )
+
+    # 5) Direct URL open.
+    if _has(available_actions, BackendType.API, "open_url"):
+        m_url = _OPEN_URL_RE.match(text)
+        if m_url:
+            raw_url = m_url.group("url").strip()
+            browser = (m_url.group("browser1") or m_url.group("browser2") or "").strip().lower()
+            if "." in raw_url and not raw_url.lower().endswith(
+                (".txt", ".pdf", ".docx", ".xlsx", ".pptx", ".csv", ".json", ".py", ".md", ".png")
+            ):
+                full_url = (
+                    raw_url
+                    if raw_url.lower().startswith(("http://", "https://"))
+                    else f"https://{raw_url}"
+                )
+                params = {"url": full_url}
+                if browser:
+                    params["browser"] = browser
+                return FastActionPlan(
+                    backend=BackendType.API,
+                    action="open_url",
+                    params=params,
+                    risk_tier=RiskTier.REVERSIBLE,
+                    thought=f"Opening URL {full_url} directly.",
+                    summary=f"Opened {full_url} in {browser or 'default browser'}.",
+                )
+
+    # 6) Focus window.
+    if _has(available_actions, BackendType.API, "focus_window"):
+        m_foc = _FOCUS_RE.match(text)
+        if m_foc:
+            title = m_foc.group("title").strip()
+            return FastActionPlan(
+                backend=BackendType.API,
+                action="focus_window",
+                params={"title": title},
+                risk_tier=RiskTier.REVERSIBLE,
+                thought=f"Focusing open window matching {title!r}.",
+                summary=f"Focused window matching {title!r}.",
+            )
+
+    # 7) Simple installed app launch.
+    if _has(available_actions, BackendType.API, "open_app"):
+        m_app = _OPEN_APP_RE.match(text)
+        if m_app:
+            key = m_app.group("app").strip().lower()
+            canonical = _KNOWN_APP_NAMES.get(key)
+            if canonical:
+                risk = (
+                    RiskTier.IRREVERSIBLE
+                    if canonical in {"cmd", "powershell"}
+                    else RiskTier.REVERSIBLE
+                )
+                return FastActionPlan(
+                    backend=BackendType.API,
+                    action="open_app",
+                    params={"app": canonical},
+                    risk_tier=risk,
+                    thought=f"Launching installed app {canonical!r}.",
+                    summary=f"Opened {canonical}.",
+                )
+
+    return None

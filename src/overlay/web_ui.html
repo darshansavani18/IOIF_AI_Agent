@@ -1,0 +1,1131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IOIF-Desktop — Live Agent Control Center</title>
+<style>
+  :root {
+    --bg: #070b14; --panel: #0f172a; --card: #1e293b; --border: #334155;
+    --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+    --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--bg); color: var(--text); height: 100vh;
+    display: flex; flex-direction: column;
+  }
+  header {
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between;
+  }
+  .brand { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+  .dot.live { background: var(--ok); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
+  select, button, input {
+    font-family: inherit; font-size: 12.5px; border-radius: 7px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 6px 10px;
+  }
+  button { cursor: pointer; font-weight: 600; }
+  button:hover { filter: brightness(1.15); }
+  button.primary { background: #0284c7; border-color: #38bdf8; }
+  button.ok { background: #15803d; border-color: #22c55e; }
+  button.danger { background: #b91c1c; border-color: #ef4444; }
+  button.chip {
+    background: #0b1120; border-color: var(--accent); color: var(--accent);
+    font-size: 11.5px; padding: 4px 9px;
+  }
+  main {
+    flex: 1; display: grid; grid-template-columns: 1.35fr 1fr;
+    gap: 12px; padding: 12px; overflow: hidden;
+  }
+  .pane {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .pane-head {
+    padding: 9px 13px; font-weight: 600; font-size: 12.5px; color: var(--muted);
+    border-bottom: 1px solid var(--border); display: flex;
+    justify-content: space-between; align-items: center; gap: 8px;
+  }
+  #chat {
+    flex: 1; padding: 12px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .msg { padding: 9px 12px; border-radius: 9px; font-size: 13px; line-height: 1.45; }
+  .msg.user { align-self: flex-end; background: #0369a1; max-width: 88%; }
+  .msg.agent { align-self: flex-start; background: var(--card); border: 1px solid var(--border); max-width: 94%; }
+  .msg.step { align-self: stretch; background: #0b1220; border: 1px solid #334155; font-size: 12.2px; }
+  .msg.prompt { align-self: stretch; background: #172033; border: 1px solid var(--warn); }
+  .composer { padding: 10px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+  .composer input { flex: 1; }
+  .steer {
+    padding: 7px 10px; border-top: 1px solid var(--border);
+    background: #0b1120; display: flex; gap: 8px; align-items: center; font-size: 12px;
+  }
+  .steer input { flex: 1; padding: 5px 8px; font-size: 12px; }
+  .right-scroll {
+    flex: 1; padding: 12px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; }
+  .stat .k { font-size: 10.5px; color: var(--muted); }
+  .stat .v { font-size: 14px; font-weight: 700; margin-top: 2px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+  .b-ok { background: #14532d; color: #86efac; }
+  .b-warn { background: #78350f; color: #fde68a; }
+  .b-err { background: #7f1d1d; color: #fca5a5; }
+  .b-info { background: #0c4a6e; color: #7dd3fc; }
+  .shot-box {
+    background: #020617; border: 1px solid var(--border); border-radius: 8px;
+    min-height: 150px; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; color: var(--muted); font-size: 12px;
+  }
+  .shot-box img { width: 100%; height: auto; display: block; }
+  .file-item {
+    display: flex; justify-content: space-between; padding: 5px 9px; border-radius: 6px;
+    background: var(--card); border: 1px solid var(--border); cursor: pointer; font-size: 12px;
+  }
+  .file-item:hover { border-color: var(--accent); }
+  pre.preview {
+    background: #020617; border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px; font-size: 11.5px; overflow-x: auto; margin: 0;
+    white-space: pre-wrap; max-height: 160px;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 7px; }
+  code { font-family: Consolas, monospace; font-size: 11.5px; color: #7dd3fc; }
+  @keyframes pulseRec {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+    50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+  }
+  .mic-btn { background: #1e293b; border-color: #38bdf8; color: #e0f2fe; white-space: nowrap; }
+  .mic-btn.listening {
+    background: #991b1b; border-color: #f87171; color: #fff;
+    animation: pulseRec 1.1s infinite;
+  }
+  .mic-btn.busy { background: #78350f; border-color: #fbbf24; color: #fef3c7; }
+  .voice-status {
+    display: none; align-items: center; gap: 8px;
+    padding: 6px 12px; background: #0b1628; border-top: 1px solid #0284c7;
+    font-size: 12px; color: #bae6fd;
+  }
+  .voice-status.active { display: flex; }
+  .voice-status.hearing { background: #052e16; border-top-color: #22c55e; color: #bbf7d0; }
+  .voice-status.warn { background: #2c1a06; border-top-color: #f59e0b; color: #fde68a; }
+  .voice-dot {
+    width: 9px; height: 9px; border-radius: 50%; background: #38bdf8;
+    animation: pulseRec 0.9s infinite; flex-shrink: 0;
+  }
+  .voice-status.hearing .voice-dot { background: #22c55e; }
+  .voice-bars { display: inline-flex; align-items: center; gap: 2px; height: 14px; }
+  .voice-bars span {
+    width: 3px; height: 4px; border-radius: 2px; background: #38bdf8;
+    transition: height 80ms linear, background 100ms ease;
+  }
+  .voice-status.hearing .voice-bars span { background: #22c55e; }
+  @keyframes waveBar {
+    0%, 100% { height: 4px; }
+    50% { height: 14px; }
+  }
+  .voice-bars.anim span:nth-child(1) { animation: waveBar 0.55s ease-in-out infinite 0.00s; }
+  .voice-bars.anim span:nth-child(2) { animation: waveBar 0.55s ease-in-out infinite 0.12s; }
+  .voice-bars.anim span:nth-child(3) { animation: waveBar 0.55s ease-in-out infinite 0.24s; }
+  .voice-bars.anim span:nth-child(4) { animation: waveBar 0.55s ease-in-out infinite 0.10s; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span id="liveDot" class="dot"></span>
+    IOIF-Desktop Live Agent
+    <span id="stateBadge" class="badge b-info">IDLE</span>
+  </div>
+  <div class="bar">
+    <select id="provSel" onchange="onProviderChange()">
+      <option value="gemini" selected>Gemini API (Free Tier + Vision)</option>
+      <option value="groq">Groq (Free, Ultra-Fast)</option>
+      <option value="openrouter">OpenRouter (Free Models)</option>
+      <option value="ollama">Local Ollama (Unlimited, Free)</option>
+    </select>
+    <input id="modelInp" value="gemini-3.5-flash-lite" style="width:148px;" placeholder="Model ID">
+    <span id="keyReadyWrap" style="display:none;gap:5px;align-items:center;">
+      <span id="keyReadyBadge" class="badge b-ok">Key Saved (.env)</span>
+      <button class="chip" id="changeKeyBtn" onclick="editSavedKey()" style="padding:3px 7px;font-size:10.5px;">Change</button>
+    </span>
+    <span id="keySetupWrap" style="display:flex;gap:5px;align-items:center;">
+      <input id="keyInp" type="password" style="width:155px;" placeholder="One-time API Key">
+      <button class="chip" onclick="saveKeyOnce()">Save Once</button>
+    </span>
+    <input id="baseUrlInp" style="width:165px;display:none;" placeholder="Base URL">
+    <button class="chip" onclick="testBrain()">Test Brain</button>
+    <select id="modeSel">
+      <option value="auto" selected>Auto (Chat + Agent)</option>
+      <option value="chat">Chat Only (LLM)</option>
+      <option value="ioif">Agent (IOIF Strict)</option>
+      <option value="standard">Agent (Standard)</option>
+    </select>
+    <button class="chip" onclick="newChat()">New Chat</button>
+    <label style="display:flex;align-items:center;gap:4px;color:#86efac;" title="Auto-approve safe reversible actions (file writes, opening apps/URLs, window focus). Deletes, shell commands &amp; close_app always ask approval.">
+      <input type="checkbox" id="autoSafeChk" checked> Auto-approve Safe
+    </label>
+    <label style="display:flex;align-items:center;gap:4px;color:#fca5a5;" title="Allow reading/writing/creating/deleting files &amp; folders across C:, D:, Desktop &amp; Documents (Windows OS folders stay protected; deletes always ask approval)">
+      <input type="checkbox" id="fullPcChk"> Full PC Access
+    </label>
+    <label style="display:flex;align-items:center;gap:4px;color:#f87171;" title="Allow opening apps (Chrome, Edge, Notepad, VS Code, Explorer, Calculator, Word, Excel), opening URLs/YouTube in new browser tabs, focusing/listing/closing windows, and PowerShell/cmd commands (shell &amp; close_app always ask approval)">
+      <input type="checkbox" id="shellChk"> Shell / Apps
+    </label>
+    <label style="display:flex;align-items:center;gap:4px;color:var(--warn);" title="REQUIRED to click, type, press keys, and send messages inside desktop apps (WhatsApp, Chrome, Notepad, etc.)">
+      <input type="checkbox" id="liveHidChk"> Live Mouse/KB
+    </label>
+    <button class="danger" onclick="killSwitch()">Kill-Switch</button>
+  </div>
+</header>
+
+<main>
+  <section class="pane">
+    <div class="pane-head">
+      <span>Autonomous Closed-Loop Execution (Observe -&gt; Think -&gt; Gate -&gt; Act)</span>
+      <span id="brainStatus" style="font-size:11px;">Brain not tested</span>
+    </div>
+    <div id="chat">
+      <div class="msg agent">
+        <strong>Real AI Brain Ready.</strong><br>
+        1. Paste your free <strong>Gemini API key</strong> (from Google AI Studio) or pick <strong>OpenAI-Compatible / Local Ollama</strong> above.<br>
+        2. Click <strong>Test Brain</strong> to verify the live model connection.<br>
+        3. Give any real task — e.g. <em>"Read sales.csv, calculate total revenue per region, write report.md, and capture the screen."</em>
+      </div>
+    </div>
+    <div id="interactionBar" style="padding:0 10px;"></div>
+    <div class="steer">
+      <span style="color:var(--muted);">Mid-flight steering:</span>
+      <input id="steerInp" placeholder="Redirect agent between steps (e.g. 'Save as JSON instead')">
+      <button class="chip mic-btn" id="steerMicBtn" onclick="toggleVoice('steer')" title="Voice barge-in: say 'stop', 'pause', or a redirect instruction">🎙 Steer</button>
+      <button class="chip" onclick="sendRedirect()">Redirect</button>
+    </div>
+    <div id="voiceStatusBar" class="voice-status">
+      <span class="voice-dot"></span>
+      <span id="voiceBars" class="voice-bars"><span></span><span></span><span></span><span></span></span>
+      <span id="voiceStatusText" style="flex:1;">Listening — speak now...</span>
+      <span id="voiceStatusHint" style="font-size:11px;opacity:0.8;">Auto-sends when you pause</span>
+    </div>
+    <div class="composer">
+      <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--muted);white-space:nowrap;" title="Attach live screenshot to Chat Only mode">
+        <input type="checkbox" id="attachShotChk"> Screen
+      </label>
+      <select id="voiceLang" onchange="saveVoiceLang()" title="Voice recognition language (remembered automatically)" style="padding:5px 6px;font-size:11.5px;">
+        <option value="en-IN" selected>EN-IN</option>
+        <option value="gu-IN">ગુજરાતી</option>
+        <option value="hi-IN">हिन्दी</option>
+        <option value="en-US">EN-US</option>
+      </select>
+      <label style="display:flex;align-items:center;gap:3px;font-size:11px;color:var(--muted);white-space:nowrap;" title="Automatically send task when you stop speaking">
+        <input type="checkbox" id="voiceAutoSend" checked> Auto
+      </label>
+      <label style="display:flex;align-items:center;gap:3px;font-size:11px;color:#7dd3fc;white-space:nowrap;" title="Automatically speaks replies in any language using the single configured JARVIS voice">
+        <input type="checkbox" id="voiceReplyChk" checked> 🔊 Reply
+      </label>
+      <button class="chip" id="stopVoiceBtn" onclick="stopSpeaking()" title="Stop speaking" style="display:none;padding:4px 7px;">■ Mute</button>
+      <input id="taskInput" placeholder="Speak (Alt+M) or type a question / desktop task..."
+             onkeydown="if(event.key==='Enter')sendTask()">
+      <button class="mic-btn" id="mainMicBtn" onclick="toggleVoice('main')" title="Voice command input like Skydive (shortcut: Alt+M)">🎤 Speak</button>
+      <button class="primary" onclick="sendTask()">Send</button>
+    </div>
+  </section>
+
+  <section class="pane">
+    <div class="pane-head">
+      <span>Live Vision &amp; Sandbox</span>
+      <div style="display:flex;gap:6px;">
+        <button class="chip" onclick="manualCapture()">Capture Screen</button>
+        <button class="chip" onclick="refreshFiles()">Refresh</button>
+      </div>
+    </div>
+    <div class="right-scroll">
+      <div class="stat-grid">
+        <div class="stat"><div class="k">Steps</div><div class="v" id="stSteps">0</div></div>
+        <div class="stat"><div class="k">Tokens</div><div class="v" id="stTok">0</div></div>
+        <div class="stat"><div class="k">Wall ms</div><div class="v" id="stMs">0</div></div>
+      </div>
+      <div>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px;font-weight:600;">
+          Live Screen Preview (Vision Input to VLM)
+        </div>
+        <div class="shot-box" id="shotBox">No screenshot captured yet.</div>
+      </div>
+      <div>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px;font-weight:600;">
+          Sandbox Files (<span id="sandboxLabel"></span>)
+        </div>
+        <div id="fileList" style="display:flex;flex-direction:column;gap:4px;"></div>
+      </div>
+      <pre id="filePreview" class="preview">Click a sandbox file to inspect it.</pre>
+    </div>
+  </section>
+</main>
+
+<script>
+let seenSteps = 0;
+let lastPromptKey = "";
+let lastShot = "";
+let providerReady = {gemini: false, groq: false, openrouter: false, ollama: true};
+let editingKeyFor = "";
+let whisperReady = false;
+let activeRec = null;
+let activeMediaRec = null;
+let activeVoiceMode = "";
+let mediaChunks = [];
+let initialPollDone = false;
+let currentAudio = null;
+let activeAudioCtx = null;
+let activeMeterRaf = 0;
+let voiceSilenceTimer = 0;
+let voiceMaxIdleTimer = 0;
+let voiceStatusHideTimer = 0;
+let voiceCommitted = false;
+let voiceVocabRepls = {};
+const DEFAULT_TASK_PLACEHOLDER = "Speak (Alt+M) or type a question / desktop task...";
+
+function saveVoiceLang() {
+  try { localStorage.setItem("ioif_voice_lang", document.getElementById("voiceLang").value); } catch (e) {}
+}
+
+function restoreVoiceLang() {
+  try {
+    const saved = localStorage.getItem("ioif_voice_lang");
+    const sel = document.getElementById("voiceLang");
+    if (saved && sel && Array.from(sel.options).some(o => o.value === saved)) {
+      sel.value = saved;
+    }
+  } catch (e) {}
+}
+
+async function loadVoiceVocabClient() {
+  try {
+    const res = await fetch("/api/voice/vocab");
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.replacements && typeof data.replacements === "object") {
+      voiceVocabRepls = data.replacements;
+    }
+  } catch (e) {}
+}
+
+function applyClientVocab(text) {
+  let out = String(text || "").trim();
+  const keys = Object.keys(voiceVocabRepls).sort((a, b) => b.length - a.length);
+  for (const wrong of keys) {
+    const right = voiceVocabRepls[wrong];
+    if (!wrong || !right) continue;
+    const escRe = wrong.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(?<![\\w.])${escRe}(?![\\w])`, "gi");
+    out = out.replace(re, right);
+  }
+  return out;
+}
+
+function playMicCue(isStart) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(isStart ? 560 : 760, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(isStart ? 820 : 520, ctx.currentTime + 0.08);
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.09);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.10);
+    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 180);
+  } catch (e) {}
+}
+
+function setVoiceStatus(state, text, hint = "", autoHideMs = 0) {
+  if (voiceStatusHideTimer) { clearTimeout(voiceStatusHideTimer); voiceStatusHideTimer = 0; }
+  const bar = document.getElementById("voiceStatusBar");
+  const txt = document.getElementById("voiceStatusText");
+  const hnt = document.getElementById("voiceStatusHint");
+  const bars = document.getElementById("voiceBars");
+  const taskInp = document.getElementById("taskInput");
+  if (!bar || !txt || !hnt || !bars) return;
+  bar.classList.remove("active", "hearing", "warn");
+  bars.classList.remove("anim");
+  if (!state) {
+    if (taskInp) taskInp.placeholder = DEFAULT_TASK_PLACEHOLDER;
+    return;
+  }
+  bar.classList.add("active");
+  if (state === "hearing") { bar.classList.add("hearing"); bars.classList.add("anim"); }
+  if (state === "listening") { bars.classList.add("anim"); }
+  if (state === "warn") { bar.classList.add("warn"); }
+  txt.textContent = text;
+  hnt.textContent = hint;
+  if (taskInp && (state === "listening" || state === "hearing")) {
+    taskInp.placeholder = "Speak now... (auto-sends when you pause)";
+  } else if (taskInp) {
+    taskInp.placeholder = DEFAULT_TASK_PLACEHOLDER;
+  }
+  if (autoHideMs > 0) {
+    voiceStatusHideTimer = setTimeout(() => setVoiceStatus("", ""), autoHideMs);
+  }
+}
+
+function clearVoiceTimers() {
+  if (voiceSilenceTimer) { clearTimeout(voiceSilenceTimer); voiceSilenceTimer = 0; }
+  if (voiceMaxIdleTimer) { clearTimeout(voiceMaxIdleTimer); voiceMaxIdleTimer = 0; }
+}
+
+function stopMeterUi() {
+  if (activeMeterRaf) { cancelAnimationFrame(activeMeterRaf); activeMeterRaf = 0; }
+  if (activeAudioCtx) {
+    try { activeAudioCtx.close(); } catch (e) {}
+    activeAudioCtx = null;
+  }
+}
+
+function cleanupVoiceSession() {
+  clearVoiceTimers();
+  stopMeterUi();
+  activeRec = null;
+  activeMediaRec = null;
+  activeVoiceMode = "";
+  setMicUi("", "");
+}
+
+function stopSpeaking() {
+  if (currentAudio) {
+    try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {}
+    currentAudio = null;
+  }
+  if (window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+  }
+  const btn = document.getElementById("stopVoiceBtn");
+  if (btn) btn.style.display = "none";
+}
+
+function speakFallbackBrowser(text) {
+  if (!window.speechSynthesis) return;
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.rate = 0.96;
+  utter.pitch = 0.85;
+  const voices = window.speechSynthesis.getVoices() || [];
+  const ukMale = voices.find(v => /en[-_]gb/i.test(v.lang) && /george|ryan|daniel|male/i.test(v.name))
+    || voices.find(v => /en[-_]gb/i.test(v.lang));
+  if (ukMale) utter.voice = ukMale;
+  const btn = document.getElementById("stopVoiceBtn");
+  utter.onend = () => { if (btn) btn.style.display = "none"; };
+  if (btn) btn.style.display = "inline-block";
+  window.speechSynthesis.speak(utter);
+}
+
+async function speakReply(text, force = false) {
+  const clean = String(text || "").replace(/```[\s\S]*?```/g, " code block shown on screen ").replace(/[*_`#>]/g, " ").trim();
+  if (!clean) return;
+  if (!force && !document.getElementById("voiceReplyChk").checked) return;
+  stopSpeaking();
+  const btn = document.getElementById("stopVoiceBtn");
+  try {
+    const res = await fetch("/api/voice/speak", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text: clean, rate: "-4%", pitch: "-8Hz"})
+    });
+    if (!res.ok) throw new Error("TTS HTTP " + res.status);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    currentAudio = audio;
+    if (btn) btn.style.display = "inline-block";
+    audio.onended = () => {
+      URL.revokeObjectURL(url);
+      if (currentAudio === audio) currentAudio = null;
+      if (btn) btn.style.display = "none";
+    };
+    audio.onerror = () => {
+      URL.revokeObjectURL(url);
+      if (currentAudio === audio) currentAudio = null;
+      if (btn) btn.style.display = "none";
+    };
+    await audio.play();
+  } catch (err) {
+    speakFallbackBrowser(clean.slice(0, 500));
+  }
+}
+
+function setMicUi(mode, state) {
+  const mainBtn = document.getElementById("mainMicBtn");
+  const steerBtn = document.getElementById("steerMicBtn");
+  mainBtn.classList.remove("listening", "busy");
+  steerBtn.classList.remove("listening", "busy");
+  mainBtn.textContent = "🎤 Speak";
+  steerBtn.textContent = "🎙 Steer";
+  if (!mode || !state) return;
+  const btn = mode === "steer" ? steerBtn : mainBtn;
+  btn.classList.add(state);
+  btn.textContent = state === "busy" ? "⏳..." : (mode === "steer" ? "■ Stop Mic" : "■ Listening...");
+}
+
+function stopVoice() {
+  clearVoiceTimers();
+  if (activeRec) {
+    const r = activeRec;
+    activeRec = null;
+    try { r.stop(); } catch (e) {}
+  }
+  if (activeMediaRec && activeMediaRec.state !== "inactive") {
+    try { activeMediaRec.stop(); } catch (e) {}
+  } else {
+    cleanupVoiceSession();
+    setVoiceStatus("", "");
+  }
+}
+
+async function dispatchVoiceText(mode, rawText, meta = null) {
+  const clean = applyClientVocab(rawText);
+  if (!clean) return;
+  const safeHeard = JSON.stringify(clean).replace(/'/g, "&#39;");
+  const engineLabel = meta && meta.model ? `${esc(meta.model)}, ${meta.latency_ms} ms` : "live mic";
+  addMsg("step", `<span class="badge b-info">🎤 HEARD</span> <strong>${esc(clean)}</strong> <span style="color:var(--muted)">(${engineLabel})</span> <button class="chip" style="padding:1px 6px;font-size:10px;margin-left:6px;" onclick='teachVoiceFix(${safeHeard})'>Fix word</button>`);
+  if (mode === "steer") {
+    document.getElementById("steerInp").value = "";
+    const res = await fetch("/api/voice/intent", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({transcript: clean})
+    });
+    const data = await res.json();
+    if (res.ok) {
+      addMsg("user", `[VOICE ${esc(data.kind)}] ${esc(clean)}`);
+      setVoiceStatus("hearing", `✓ Steered: "${clean}"`, "", 1800);
+    } else {
+      addMsg("step", `<span class="badge b-err">VOICE ERROR</span> ${esc(data.error)}`);
+    }
+    return;
+  }
+  const inp = document.getElementById("taskInput");
+  inp.value = clean;
+  if (document.getElementById("voiceAutoSend").checked) {
+    setVoiceStatus("hearing", `✓ Sent: "${clean}"`, "", 1800);
+    sendTask();
+  } else {
+    setVoiceStatus("", "");
+    inp.focus();
+  }
+}
+
+async function startWhisperRecording(mode) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    addMsg("step", `<span class="badge b-err">VOICE ERROR</span> Microphone API not available in this browser.`);
+    setVoiceStatus("warn", "Microphone not available in this browser", "", 3000);
+    return;
+  }
+  try {
+    const rawStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: { ideal: true },
+        noiseSuppression: { ideal: true },
+        autoGainControl: { ideal: true },
+        channelCount: { ideal: 1 },
+        sampleRate: { ideal: 16000 }
+      }
+    });
+
+    const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus"
+      : (MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "");
+    const recOpts = mime ? {mimeType: mime, audioBitsPerSecond: 64000} : {audioBitsPerSecond: 64000};
+    const rec = new MediaRecorder(rawStream, recOpts);
+    mediaChunks = [];
+    activeMediaRec = rec;
+    activeVoiceMode = mode;
+    setMicUi(mode, "listening");
+    playMicCue(true);
+    setVoiceStatus("listening", "Listening (Whisper HD) — speak now...", "Auto-sends after you pause");
+
+    // Clean silence auto-stop (NEVER rejects speech — only triggers auto-send when you stop!).
+    let sawSpeech = false;
+    let lastLoudAt = performance.now();
+    const startedAt = performance.now();
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      try {
+        const ctx = new AudioCtx();
+        if (ctx.state === "suspended") await ctx.resume();
+        activeAudioCtx = ctx;
+        const src = ctx.createMediaStreamSource(rawStream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        src.connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        const tick = () => {
+          if (!activeAudioCtx || activeAudioCtx !== ctx || rec.state !== "recording") return;
+          analyser.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+          const rms = Math.sqrt(sum / buf.length);
+          const now = performance.now();
+          if (rms > 0.025) {
+            sawSpeech = true;
+            lastLoudAt = now;
+            setVoiceStatus("hearing", "Hearing you...", "Pause 1.5s to auto-send");
+          }
+          if (sawSpeech && now - lastLoudAt > 1500) {
+            try { rec.stop(); } catch (e) {}
+            return;
+          }
+          if (!sawSpeech && now - startedAt > 9000) {
+            try { rec.stop(); } catch (e) {}
+            return;
+          }
+          activeMeterRaf = requestAnimationFrame(tick);
+        };
+        activeMeterRaf = requestAnimationFrame(tick);
+      } catch (e) {
+        stopMeterUi();
+      }
+    }
+
+    rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) mediaChunks.push(ev.data); };
+    rec.onstop = async () => {
+      stopMeterUi();
+      clearVoiceTimers();
+      rawStream.getTracks().forEach(t => t.stop());
+      const blob = new Blob(mediaChunks, {type: rec.mimeType || "audio/webm"});
+      if (blob.size < 400) {
+        cleanupVoiceSession();
+        setVoiceStatus("warn", "Didn't catch anything — click Speak and talk", "", 2500);
+        return;
+      }
+      setMicUi(mode, "busy");
+      setVoiceStatus("listening", "Transcribing with Whisper v3...", "Almost done");
+      try {
+        const reader = new FileReader();
+        const b64 = await new Promise((resolve, reject) => {
+          reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        const lang = document.getElementById("voiceLang").value;
+        const res = await fetch("/api/voice/transcribe", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            audio_b64: b64,
+            mime_type: blob.type || "audio/webm",
+            language: lang === "en-IN" ? "" : lang,
+            noise_mode: "balanced"
+          })
+        });
+        const data = await res.json();
+        cleanupVoiceSession();
+        if (res.ok && data.text) {
+          playMicCue(false);
+          await dispatchVoiceText(mode, data.text, data);
+        } else if (res.ok && !data.text) {
+          setVoiceStatus("warn", "Didn't catch clear speech — click Speak and try again", "", 2500);
+        } else {
+          addMsg("step", `<span class="badge b-err">WHISPER ERROR</span> ${esc(data.error)}`);
+          setVoiceStatus("", "");
+        }
+      } catch (err) {
+        cleanupVoiceSession();
+        setVoiceStatus("warn", "Voice upload failed — try again", "", 2500);
+      }
+    };
+    rec.start();
+  } catch (err) {
+    cleanupVoiceSession();
+    setVoiceStatus("warn", "Microphone permission denied", "", 3000);
+    addMsg("step", `<span class="badge b-err">MIC DENIED</span> Allow microphone permission in your browser address bar. (${esc(err.message || err)})`);
+  }
+}
+
+async function teachVoiceFix(heardText) {
+  const wrong = prompt("Word/domain misheard (saved permanently to D:\\IOIF\\voice_vocab.json):", heardText);
+  if (!wrong || !wrong.trim()) return;
+  const right = prompt(`Always replace "${wrong.trim()}" with:`, "");
+  if (!right || !right.trim()) return;
+  const res = await fetch("/api/voice/vocab", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({wrong: wrong.trim(), right: right.trim()})
+  });
+  const data = await res.json();
+  if (res.ok) {
+    voiceVocabRepls = data.replacements || voiceVocabRepls;
+    addMsg("step", `<span class="badge b-ok">VOCAB SAVED</span> Permanently learned: <code>${esc(wrong.trim())}</code> → <code>${esc(right.trim())}</code> (D:\\IOIF\\voice_vocab.json).`);
+  } else {
+    addMsg("step", `<span class="badge b-err">VOCAB ERROR</span> ${esc(data.error)}`);
+  }
+}
+
+function toggleVoice(mode) {
+  stopSpeaking();
+  if (activeVoiceMode) { stopVoice(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    if (whisperReady) { startWhisperRecording(mode); return; }
+    addMsg("step", `<span class="badge b-warn">VOICE</span> Use Chrome/Edge for real-time live voice typing, or save a Groq key for Whisper v3.`);
+    return;
+  }
+
+  // PRIMARY: Instant real-time streaming SpeechRecognition!
+  // Types EVERY word LIVE as you speak, auto-sends after a 1.5s pause,
+  // never steals the Windows mic handle, and never drops interim words!
+  cleanupVoiceSession();
+  const rec = new SR();
+  rec.lang = document.getElementById("voiceLang").value || "en-IN";
+  rec.interimResults = true;
+  rec.continuous = true;
+  rec.maxAlternatives = 1;
+  activeRec = rec;
+  activeVoiceMode = mode;
+  voiceCommitted = false;
+
+  const targetInp = document.getElementById(mode === "steer" ? "steerInp" : "taskInput");
+  targetInp.value = "";
+  let finalText = "";
+  let lastInterim = "";
+
+  const finishAndSend = () => {
+    if (voiceCommitted) return;
+    const captured = (finalText + " " + lastInterim).replace(/\s+/g, " ").trim() || targetInp.value.trim();
+    voiceCommitted = true;
+    cleanupVoiceSession();
+    try { rec.stop(); } catch (e) {}
+    if (captured) {
+      playMicCue(false);
+      dispatchVoiceText(mode, captured);
+    } else {
+      setVoiceStatus("warn", "Didn't catch anything — click Speak and talk clearly", "", 2600);
+    }
+  };
+
+  const resetSilenceTimer = () => {
+    if (voiceSilenceTimer) clearTimeout(voiceSilenceTimer);
+    voiceSilenceTimer = setTimeout(finishAndSend, 1500);
+  };
+
+  setMicUi(mode, "listening");
+  playMicCue(true);
+  setVoiceStatus("listening", "● Listening — speak now...", "Words appear live • auto-sends when you pause");
+  voiceMaxIdleTimer = setTimeout(() => {
+    if (!finalText && !lastInterim) finishAndSend();
+  }, 9000);
+
+  rec.onaudiostart = () => {
+    if (!finalText && !lastInterim) {
+      setVoiceStatus("listening", "● Mic active — speak now...", "Words appear live • auto-sends when you pause");
+    }
+  };
+  rec.onspeechstart = () => {
+    if (voiceMaxIdleTimer) { clearTimeout(voiceMaxIdleTimer); voiceMaxIdleTimer = 0; }
+    setVoiceStatus("hearing", "● Hearing you...", "Keep speaking • pause 1.5s to auto-send");
+  };
+  rec.onresult = (ev) => {
+    if (voiceMaxIdleTimer) { clearTimeout(voiceMaxIdleTimer); voiceMaxIdleTimer = 0; }
+    let interim = "";
+    let prevFinal = "";
+    const finalParts = [];
+    for (let i = 0; i < ev.results.length; i++) {
+      const tr = String(ev.results[i][0].transcript || "").trim();
+      if (!tr) continue;
+      if (ev.results[i].isFinal) {
+        if (tr.toLowerCase() !== prevFinal.toLowerCase()) {
+          finalParts.push(tr);
+          prevFinal = tr;
+        }
+      } else {
+        interim += tr + " ";
+      }
+    }
+    finalText = finalParts.join(" ").trim();
+    lastInterim = interim.trim();
+    const live = applyClientVocab((finalText + " " + lastInterim).replace(/\s+/g, " ").trim());
+    targetInp.value = live;
+    if (live) {
+      setVoiceStatus("hearing", `● Hearing: "${live.slice(-48)}"`, "Pause 1.5s to auto-send");
+      resetSilenceTimer();
+    }
+  };
+  rec.onerror = (ev) => {
+    if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+      voiceCommitted = true;
+      cleanupVoiceSession();
+      setVoiceStatus("warn", "Microphone permission blocked — allow mic in browser bar", "", 3500);
+      addMsg("step", `<span class="badge b-err">MIC DENIED</span> Allow microphone access in the browser address bar lock icon.`);
+      return;
+    }
+    if (ev.error === "network" && whisperReady && !voiceCommitted) {
+      voiceCommitted = true;
+      cleanupVoiceSession();
+      startWhisperRecording(mode);
+      return;
+    }
+    if (ev.error === "no-speech" && !finalText && !lastInterim) {
+      voiceCommitted = true;
+      cleanupVoiceSession();
+      setVoiceStatus("warn", "No speech heard — click Speak and talk closer to the mic", "", 2600);
+      return;
+    }
+    if (ev.error !== "aborted" && !voiceCommitted) {
+      addMsg("step", `<span class="badge b-warn">VOICE</span> ${esc(ev.error)}`);
+    }
+  };
+  rec.onend = () => {
+    if (!voiceCommitted) finishAndSend();
+  };
+
+  try {
+    rec.start();
+  } catch (e) {
+    voiceCommitted = true;
+    cleanupVoiceSession();
+    if (whisperReady) startWhisperRecording(mode);
+    else setVoiceStatus("warn", "Mic busy — click Speak again", "", 2500);
+  }
+}
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.altKey && (ev.key === "m" || ev.key === "M")) {
+    ev.preventDefault();
+    toggleVoice("main");
+  }
+});
+
+function esc(s) {
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+function editSavedKey() {
+  editingKeyFor = document.getElementById("provSel").value;
+  updateKeyUi();
+  document.getElementById("keyInp").focus();
+}
+
+function updateKeyUi() {
+  const p = document.getElementById("provSel").value;
+  const ready = !!providerReady[p];
+  const wrap = document.getElementById("keySetupWrap");
+  const rWrap = document.getElementById("keyReadyWrap");
+  const badge = document.getElementById("keyReadyBadge");
+  const cBtn = document.getElementById("changeKeyBtn");
+  if (p === "ollama") {
+    wrap.style.display = "none";
+    rWrap.style.display = "inline-flex";
+    badge.textContent = "Unlimited Local";
+    cBtn.style.display = "none";
+  } else if (ready && editingKeyFor !== p) {
+    wrap.style.display = "none";
+    rWrap.style.display = "inline-flex";
+    badge.textContent = "Key Saved (.env)";
+    cBtn.style.display = "inline-block";
+  } else {
+    wrap.style.display = "flex";
+    rWrap.style.display = "none";
+  }
+}
+
+async function saveKeyOnce() {
+  const p = document.getElementById("provSel").value;
+  const key = document.getElementById("keyInp").value.trim();
+  if (!key) { addMsg("step", `<span class="badge b-err">KEY ERROR</span> Paste your key first.`); return; }
+  const res = await fetch("/api/save-key", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({provider: p, api_key: key})
+  });
+  const data = await res.json();
+  if (res.ok) {
+    providerReady = data.providers;
+    editingKeyFor = "";
+    document.getElementById("keyInp").value = "";
+    updateKeyUi();
+    addMsg("step", `<span class="badge b-ok">SAVED</span> Stored ${esc(data.env_var)} in local .env (gitignored). You will not need to enter it again.`);
+  } else {
+    addMsg("step", `<span class="badge b-err">KEY ERROR</span> ${esc(data.error)}`);
+  }
+}
+
+function onProviderChange() {
+  const p = document.getElementById("provSel").value;
+  const model = document.getElementById("modelInp");
+  const base = document.getElementById("baseUrlInp");
+  if (p === "gemini") {
+    model.value = "gemini-3.5-flash-lite";
+    base.style.display = "none";
+  } else if (p === "groq") {
+    model.value = "openai/gpt-oss-120b";
+    base.style.display = "inline-block";
+    base.value = "https://api.groq.com/openai/v1";
+  } else if (p === "openrouter") {
+    model.value = "nvidia/nemotron-3.5-super-vl:free";
+    base.style.display = "inline-block";
+    base.value = "https://openrouter.ai/api/v1";
+  } else {
+    model.value = "qwen2.5:1.5b";
+    base.style.display = "inline-block";
+    base.value = "http://127.0.0.1:11434";
+  }
+  updateKeyUi();
+}
+
+function brainCfg() {
+  return {
+    provider: document.getElementById("provSel").value,
+    model_id: document.getElementById("modelInp").value.trim(),
+    api_key: document.getElementById("keyInp").value.trim(),
+    base_url: document.getElementById("baseUrlInp").value.trim(),
+    mode: document.getElementById("modeSel").value,
+    allow_live_input: document.getElementById("liveHidChk").checked,
+    auto_approve_safe: document.getElementById("autoSafeChk").checked,
+    attach_screen: document.getElementById("attachShotChk").checked,
+    full_pc_access: document.getElementById("fullPcChk").checked,
+    allow_shell: document.getElementById("shellChk").checked
+  };
+}
+
+function addMsg(cls, html) {
+  const chat = document.getElementById("chat");
+  const div = document.createElement("div");
+  div.className = "msg " + cls;
+  div.innerHTML = html;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+async function testBrain() {
+  const st = document.getElementById("brainStatus");
+  st.textContent = "Testing connection...";
+  const res = await fetch("/api/test-brain", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(brainCfg())
+  });
+  const data = await res.json();
+  if (res.ok) {
+    st.textContent = `LIVE OK (${data.model_id}, ${data.latency_ms} ms)`;
+    document.getElementById("liveDot").classList.add("live");
+    addMsg("step", `<span class="badge b-ok">BRAIN LIVE</span> ${esc(data.model_id)} replied in ${data.latency_ms} ms: ${esc(data.reply)}`);
+  } else {
+    st.textContent = "Connection failed";
+    addMsg("step", `<span class="badge b-err">BRAIN ERROR</span> ${esc(data.error)}`);
+  }
+}
+
+async function sendTask() {
+  const inp = document.getElementById("taskInput");
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = "";
+  const cfg = brainCfg();
+  addMsg("user", `[${esc(cfg.mode)} | ${esc(cfg.model_id)}] ${esc(text)}`);
+  const res = await fetch("/api/run", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({...cfg, instruction: text})
+  });
+  const data = await res.json();
+  if (!res.ok) addMsg("step", `<span class="badge b-err">ERROR</span> ${esc(data.error)}`);
+}
+
+async function sendRedirect() {
+  const inp = document.getElementById("steerInp");
+  const note = inp.value.trim();
+  if (!note) return;
+  inp.value = "";
+  await fetch("/api/steer", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({note})
+  });
+  addMsg("user", `[REDIRECT] ${esc(note)}`);
+}
+
+function formatMd(text) {
+  let s = esc(text);
+  s = s.replace(/```[\w]*\n?([\s\S]*?)```/g, '<pre class="preview" style="margin:6px 0;">$1</pre>');
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/\n/g, '<br>');
+  return s;
+}
+
+async function newChat() {
+  await fetch("/api/clear", {method: "POST"});
+  seenSteps = 0;
+  lastShot = "";
+  lastPromptKey = "";
+  document.getElementById("interactionBar").innerHTML = "";
+  document.getElementById("chat").innerHTML = `<div class="msg agent"><strong>New conversation started.</strong> Ask any question like an LLM (code, writing, math, Gujarati/English) or give a real task to execute with IOIF safety!</div>`;
+}
+
+async function killSwitch() {
+  stopSpeaking();
+  await fetch("/api/kill", {method: "POST"});
+  addMsg("step", `<span class="badge b-err">KILL-SWITCH</span> Requested stop.`);
+}
+
+async function manualCapture() {
+  const res = await fetch("/api/capture", {method: "POST"});
+  const data = await res.json();
+  if (res.ok) {
+    showShot(data.path);
+    refreshFiles();
+  } else {
+    addMsg("step", `<span class="badge b-err">CAPTURE ERROR</span> ${esc(data.error)}`);
+  }
+}
+
+function showShot(relPath) {
+  if (!relPath) return;
+  const box = document.getElementById("shotBox");
+  box.innerHTML = `<img src="/api/sandbox/raw?path=${encodeURIComponent(relPath)}&t=${Date.now()}" alt="Live screenshot">`;
+}
+
+async function refreshFiles() {
+  const res = await fetch("/api/sandbox/files");
+  const data = await res.json();
+  document.getElementById("sandboxLabel").textContent = data.root;
+  document.getElementById("fileList").innerHTML = data.files.map(f =>
+    `<div class="file-item" onclick="previewFile('${esc(f.path)}')">
+      <span>${esc(f.path)}</span><span style="color:var(--muted)">${f.bytes} B</span>
+    </div>`
+  ).join("") || `<div style="font-size:12px;color:var(--muted)">Empty.</div>`;
+}
+
+async function previewFile(path) {
+  const low = path.toLowerCase();
+  if (/\.(png|jpg|jpeg|webp|gif|bmp|ico)$/.test(low)) { showShot(path); return; }
+  if (low.endsWith(".pdf")) {
+    const url = "/api/sandbox/raw?path=" + encodeURIComponent(path);
+    document.getElementById("filePreview").innerHTML =
+      `PDF ready: <a href="${url}" target="_blank" style="color:var(--accent);">Open ${esc(path)} in browser tab</a>`;
+    return;
+  }
+  const res = await fetch("/api/sandbox/file?path=" + encodeURIComponent(path));
+  const data = await res.json();
+  document.getElementById("filePreview").textContent =
+    res.ok ? data.content : ("Error: " + data.error);
+}
+
+async function submitClarify(answer) {
+  await fetch("/api/clarify", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({answer})
+  });
+  document.getElementById("interactionBar").innerHTML = "";
+  lastPromptKey = "";
+  addMsg("user", `[CLARIFY] ${esc(answer)}`);
+}
+
+async function submitApprove(ok) {
+  await fetch("/api/approve", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({approved: ok})
+  });
+  document.getElementById("interactionBar").innerHTML = "";
+  lastPromptKey = "";
+  addMsg("user", ok ? "[APPROVED ACTION]" : "[REJECTED ACTION]");
+}
+
+function renderPrompt(prompt) {
+  const bar = document.getElementById("interactionBar");
+  if (!prompt) { bar.innerHTML = ""; lastPromptKey = ""; return; }
+  const key = JSON.stringify(prompt);
+  if (key === lastPromptKey) return;
+  lastPromptKey = key;
+
+  if (prompt.kind === "clarify") {
+    const opts = (prompt.data.options || []).map(o =>
+      `<button class="chip" onclick='submitClarify(${JSON.stringify(o)})'>${esc(o)}</button>`
+    ).join("");
+    bar.innerHTML = `<div class="msg prompt" style="margin-bottom:8px;">
+      <div><span class="badge b-warn">CLARIFY</span> ${esc(prompt.data.question)}</div>
+      <div class="row">${opts}
+        <input id="cAns" placeholder="Or type answer..." style="flex:1;">
+        <button class="primary" onclick='submitClarify(document.getElementById("cAns").value)'>Send</button>
+      </div></div>`;
+  } else if (prompt.kind === "approve") {
+    const d = prompt.data;
+    const rc = d.risk_tier === "irreversible" ? "b-err" : "b-warn";
+    bar.innerHTML = `<div class="msg prompt" style="margin-bottom:8px;">
+      <div><span class="badge ${rc}">${esc(d.risk_tier)}</span> Approve action <code>${esc(d.action)}</code>?</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px;">${esc(d.thought)}</div>
+      <pre class="preview" style="margin-top:6px;">${esc(JSON.stringify(d.params, null, 2))}</pre>
+      <div class="row">
+        <button class="ok" onclick="submitApprove(true)">Approve</button>
+        <button class="danger" onclick="submitApprove(false)">Reject</button>
+      </div></div>`;
+  }
+}
+
+async function poll() {
+  try {
+    const res = await fetch("/api/state");
+    const st = await res.json();
+    const b = document.getElementById("stateBadge");
+    b.textContent = st.fsm_state;
+    b.className = "badge " + (
+      st.fsm_state === "VERIFIED" ? "b-ok" :
+      (st.fsm_state === "FAILED" || st.fsm_state === "ABORTED") ? "b-err" :
+      st.pending_prompt ? "b-warn" : "b-info"
+    );
+    document.getElementById("stSteps").textContent = st.steps.length;
+    document.getElementById("stTok").textContent = st.tokens;
+    document.getElementById("stMs").textContent = st.wall_time_ms;
+    if (st.providers) {
+      providerReady = st.providers;
+      updateKeyUi();
+    }
+    if (st.voice) {
+      whisperReady = !!st.voice.whisper_ready;
+    }
+
+    renderPrompt(st.pending_prompt);
+
+    while (seenSteps < st.steps.length) {
+      const s = st.steps[seenSteps++];
+      const isChat = s.status === "chat";
+      let spokenCandidate = "";
+      if (isChat && s.output && s.output.final_answer) {
+        spokenCandidate = String(s.output.final_answer);
+        const safeSpeak = JSON.stringify(spokenCandidate);
+        addMsg("agent", `<div style="margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;"><span><span class="badge b-info">LLM</span> <span style="color:var(--muted);font-size:11px;">${s.latency_ms} ms</span></span><button class="chip" style="padding:2px 6px;font-size:10.5px;" onclick='speakReply(${safeSpeak}, true)' title="Play reply aloud">🔊</button></div>${formatMd(s.output.final_answer)}`);
+      } else {
+        const cls = s.ok === true ? "b-ok" : (s.ok === false ? "b-err" : "b-info");
+        let body = `<span class="badge ${cls}">Step ${s.step} • ${esc(s.status)}</span> `;
+        if (s.action) body += `<code>${esc(s.backend || "")}:${esc(s.action)}</code> `;
+        body += `<span style="color:var(--muted)">(${s.latency_ms} ms)</span>`;
+        if (s.thought) body += `<div style="margin-top:4px;">${esc(s.thought)}</div>`;
+        if (s.error) body += `<div style="color:#fca5a5;margin-top:3px;">${esc(s.error)}</div>`;
+        if (s.output && s.output.final_answer) {
+          spokenCandidate = String(s.output.final_answer);
+          const safeSpeak = JSON.stringify(spokenCandidate);
+          body += `<div style="color:#86efac;margin-top:5px;"><strong>Answer:</strong> ${formatMd(s.output.final_answer)} <button class="chip" style="padding:1px 5px;font-size:10px;margin-left:4px;" onclick='speakReply(${safeSpeak}, true)' title="Play answer aloud">🔊</button></div>`;
+        } else if (s.status === "fail" && s.error) {
+          spokenCandidate = String(s.error);
+        }
+        addMsg("step", body);
+      }
+      if (initialPollDone && spokenCandidate) {
+        speakReply(spokenCandidate);
+      }
+      if (s.screenshot_rel_path && s.screenshot_rel_path !== lastShot) {
+        lastShot = s.screenshot_rel_path;
+        showShot(s.screenshot_rel_path);
+      }
+      refreshFiles();
+    }
+    initialPollDone = true;
+  } catch (e) {}
+}
+
+restoreVoiceLang();
+loadVoiceVocabClient();
+refreshFiles();
+updateKeyUi();
+setInterval(poll, 500);
+</script>
+</body>
+</html>

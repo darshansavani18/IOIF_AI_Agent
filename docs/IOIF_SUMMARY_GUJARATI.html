@@ -1,0 +1,1272 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+<meta charset="UTF-8">
+<title>IOIF-Desktop — વિગતવાર પ્રોજેક્ટ સારાંશ (ગુજરાતી)</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 14mm 18mm 14mm;
+    @bottom-left {
+      content: "IOIF-Desktop | Author: Darshan Savani (SSCCS Bhavnagar)";
+      font-family: "Nirmala UI", "Segoe UI", sans-serif;
+      font-size: 8pt;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " / " counter(pages);
+      font-family: "Nirmala UI", "Segoe UI", sans-serif;
+      font-size: 8pt;
+      color: #64748b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Nirmala UI", "Segoe UI", sans-serif;
+    font-size: 9.8pt;
+    line-height: 1.62;
+    color: #1e293b;
+    margin: 0;
+    padding: 0;
+  }
+  .cover {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #0284c7 100%);
+    color: #f8fafc;
+    padding: 44px 36px;
+    border-radius: 12px;
+    margin-bottom: 24px;
+    page-break-after: always;
+    min-height: 248mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .badge {
+    display: inline-block;
+    background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.3);
+    padding: 5px 14px;
+    border-radius: 999px;
+    font-size: 9pt;
+    letter-spacing: 0.4px;
+    margin-bottom: 18px;
+  }
+  .cover h1 {
+    font-size: 30pt;
+    margin: 0 0 12px 0;
+    line-height: 1.2;
+    color: #ffffff;
+  }
+  .cover .subtitle {
+    font-size: 13pt;
+    color: #dbeafe;
+    margin: 0 0 26px 0;
+    line-height: 1.5;
+  }
+  .cover-stats {
+    display: table;
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 10px 0;
+    margin: 22px -10px;
+  }
+  .stat-box {
+    display: table-cell;
+    width: 25%;
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 8px;
+    padding: 14px 12px;
+    text-align: center;
+  }
+  .stat-num { font-size: 20pt; font-weight: 700; color: #ffffff; }
+  .stat-lbl { font-size: 8.5pt; color: #e0f2fe; margin-top: 4px; }
+  .cover-meta {
+    border-top: 1px solid rgba(255,255,255,0.25);
+    padding-top: 16px;
+    font-size: 9.5pt;
+    color: #e2e8f0;
+  }
+  .cover-meta table { width: 100%; border: none; margin: 0; }
+  .cover-meta td { border: none; padding: 4px 0; color: #e2e8f0; background: transparent !important; }
+  .cover code {
+    background: rgba(255,255,255,0.18);
+    color: #ffffff;
+    border: 1px solid rgba(255,255,255,0.32);
+  }
+
+  h2 {
+    font-size: 15pt;
+    color: #0f172a;
+    border-left: 5px solid #0284c7;
+    padding: 4px 0 4px 12px;
+    margin: 22px 0 10px 0;
+    background: #f1f5f9;
+    border-radius: 0 6px 6px 0;
+    break-after: avoid;
+  }
+  h3 {
+    font-size: 11.2pt;
+    color: #1e3a8a;
+    margin: 14px 0 6px 0;
+    break-after: avoid;
+  }
+  p { margin: 6px 0 8px 0; text-align: justify; }
+  ul, ol { margin: 6px 0 10px 0; padding-left: 20px; }
+  li { margin-bottom: 4px; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 10px 0 14px 0;
+    font-size: 8.8pt;
+    break-inside: avoid;
+  }
+  th {
+    background: #1e3a8a;
+    color: #ffffff;
+    text-align: left;
+    padding: 7px 8px;
+    border: 1px solid #cbd5e1;
+    font-weight: 600;
+  }
+  td {
+    padding: 6px 8px;
+    border: 1px solid #cbd5e1;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td { background: #f8fafc; }
+
+  code {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 8.3pt;
+    background: #f1f5f9;
+    color: #0f172a;
+    padding: 1px 4px;
+    border-radius: 3px;
+    border: 1px solid #e2e8f0;
+  }
+  pre {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 8pt;
+    line-height: 1.45;
+    overflow-x: auto;
+    margin: 8px 0 12px 0;
+    break-inside: avoid;
+  }
+  .callout {
+    background: #eff6ff;
+    border-left: 4px solid #2563eb;
+    padding: 10px 14px;
+    border-radius: 0 6px 6px 0;
+    margin: 10px 0 12px 0;
+    break-inside: avoid;
+  }
+  .callout-warn {
+    background: #fffbeb;
+    border-left: 4px solid #d97706;
+    padding: 10px 14px;
+    border-radius: 0 6px 6px 0;
+    margin: 10px 0 12px 0;
+    break-inside: avoid;
+  }
+  .callout-ok {
+    background: #f0fdf4;
+    border-left: 4px solid #16a34a;
+    padding: 10px 14px;
+    border-radius: 0 6px 6px 0;
+    margin: 10px 0 12px 0;
+    break-inside: avoid;
+  }
+  .diagram-box {
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    border-radius: 8px;
+    padding: 10px;
+    margin: 10px 0 14px 0;
+    text-align: center;
+    break-inside: avoid;
+  }
+  .diagram-caption {
+    font-size: 8.3pt;
+    color: #475569;
+    margin-top: 6px;
+  }
+  .pill-ok {
+    display: inline-block;
+    background: #dcfce7;
+    color: #166534;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 7.8pt;
+    font-weight: 700;
+  }
+  .pill-pend {
+    display: inline-block;
+    background: #fef3c7;
+    color: #92400e;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 7.8pt;
+    font-weight: 700;
+  }
+  .pill-err {
+    display: inline-block;
+    background: #fee2e2;
+    color: #991b1b;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 7.8pt;
+    font-weight: 700;
+  }
+  .page-break { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<!-- ==================== COVER PAGE ==================== -->
+<div class="cover">
+  <div>
+    <div class="badge">LIVING TECHNICAL REPORT • VERSION 1.9 (GUJARATI)</div>
+    <h1>IOIF-Desktop</h1>
+    <div class="subtitle">
+      Windows-First, Solo Flagship <strong>Hybrid Desktop Automation Runtime</strong><br>
+      Intent-to-Outcome Interaction Framework (IOIF) કર્નલ સાથે — સંપૂર્ણ પ્રોજેક્ટ સારાંશ અને ટેકનિકલ ડોક્યુમેન્ટેશન
+    </div>
+
+    <div class="cover-stats">
+      <div class="stat-box">
+        <div class="stat-num">14</div>
+        <div class="stat-lbl">Formal FSM States</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num">5</div>
+        <div class="stat-lbl">Hard Invariants (I1-I5)</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num">4</div>
+        <div class="stat-lbl">Hybrid Action Tiers</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num">80/81</div>
+        <div class="stat-lbl">Tests Pass (1 Skip)</div>
+      </div>
+    </div>
+
+    <p style="color:#e0f2fe; font-size:10.5pt; margin-top:18px;">
+      આ એક <strong>લાઇવ (Living) પ્રોજેક્ટ રિપોર્ટ</strong> છે. Phase 1.1 થી લઈને Phase 4 સુધીનું દરેક કામ,
+      આર્કિટેક્ચર નિર્ણયો, કોડ મોડ્યુલ્સ, સેફ્ટી ગેટ્સ, સુધારેલી ભૂલો અને ટેસ્ટ પરિણામો આ PDF માં ઊંડાણપૂર્વક સમજાવ્યા છે.
+      ભવિષ્યમાં જ્યારે પણ નવું કામ પૂરું થશે, ત્યારે તેનો નવો વિભાગ આ જ PDF (<code>D:\IOIF\</code>) માં ઉમેરવામાં આવશે.
+    </p>
+  </div>
+
+  <div class="cover-meta">
+    <table>
+      <tr><td><strong>લેખક (Author):</strong> Darshan Savani (M.Sc. IT, Semester II, SSCCS Bhavnagar)</td><td style="text-align:right;"><strong>તારીખ:</strong> 29 ડિસેમ્બર 2026</td></tr>
+      <tr><td><strong>પ્રોજેક્ટ ફોલ્ડર:</strong> <code>...\scratch\ioif-desktop-os</code></td><td style="text-align:right;"><strong>PDF સ્થાન:</strong> <code>D:\IOIF\</code></td></tr>
+      <tr><td><strong>પહોંચેલો તબક્કો:</strong> Phase 1.1 – Phase 4 પૂર્ણ</td><td style="text-align:right;"><strong>કોડ સ્ટાઇલ:</strong> Python 3.11+ Async Strict</td></tr>
+      <tr><td><strong>પ્રથમ AI Provider:</strong> Gemini API (Model-Agnostic Protocol)</td><td style="text-align:right;"><strong>Ruff Status:</strong> 64/64 Files Clean</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- ==================== SECTION 1: EXECUTIVE SUMMARY ==================== -->
+<h2>1. કાર્યકારી સારાંશ (Executive Summary)</h2>
+<p>
+  <strong>IOIF-Desktop</strong> નો મુખ્ય ઉદ્દેશ નવું મોટું AI model train કરવાનો નથી, પરંતુ Windows 10/11 માટે એવું
+  <strong>ઓછી latency વાળું, વચ્ચેથી રોકી શકાય તેવું (interruptible), sandboxed અને hybrid desktop automation runtime</strong>
+  બનાવવાનું છે જેમાં <strong>Intent-to-Outcome Interaction Framework (IOIF)</strong> સીધું execution kernel ની અંદર બનેલું હોય.
+</p>
+<div class="callout">
+  <strong>Core Thesis (મુખ્ય રિસર્ચ સિદ્ધાંત):</strong><br>
+  એક જ AI મોડલ, એક જ સાધનો (tools) અને એક જ કમ્પ્યુટર પર <code>mode="standard"</code> (સાદો એજન્ટ) અને
+  <code>mode="ioif"</code> (IOIF ગેટ્સ સાથેનો એજન્ટ) ની <strong>એકદમ સાચી અને તુલનાત્મક (apples-to-apples)</strong>
+  સરખામણી કરી શકાય — જેથી GitHub ઓપન-સોર્સ રિલીઝ અને arXiv રિસર્ચ પેપર માટે વૈજ્ઞાનિક પુરાવા મળે.
+</div>
+
+<h3>અત્યાર સુધી શું પૂરું થયું છે?</h3>
+<table>
+  <thead>
+    <tr><th style="width:14%;">તબક્કો (Phase)</th><th style="width:28%;">મુખ્ય વિષય</th><th style="width:45%;">મળેલું પરિણામ</th><th style="width:13%;">સ્થિતિ</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Phase 1.1</strong></td><td>Foundation Spec & Schema</td><td>4 ફાઉન્ડેશન ફાઇલો (README, Architecture, IOIF 14-state Spec, Draft 2020-12 JSON Schema <code>0.1.0</code>).</td><td><span class="pill-ok">પૂર્ણ</span></td></tr>
+    <tr><td><strong>Phase 1.2</strong></td><td>Core Kernel, Safety &amp; Replay</td><td>Strict Pydantic v2 models, 14-state async FSM (<code>I1</code>-<code>I5</code>), Windows <code>SandboxGuard</code>, SHA-256 hash-chained <code>ReplayLogger</code>, Gemini adapter.</td><td><span class="pill-ok">પૂર્ણ</span></td></tr>
+    <tr><td><strong>Phase 2.1</strong></td><td>API/FS, Router, Verifier &amp; CLI</td><td>સાચા ફાઇલ/CSV/JSON ટાસ્ક ચલાવતો <code>ApiFsBackend</code>, <code>HybridRouter</code>, Tier-1 <code>DeterministicVerifier</code>, <code>IOIFPlanner</code>, <code>IOIFRunner</code> અને CLI demo.</td><td><span class="pill-ok">પૂર્ણ</span></td></tr>
+    <tr><td><strong>Phase 2.2</strong></td><td>Full 4-Tier Bus &amp; Diff Layer</td><td><code>CdpBackend</code> (Playwright), <code>UiaBackend</code> (Windows UIA), <code>VisionHidBackend</code> (Screen/HID fallback), અને Dual-Speed <code>diff.py</code>.</td><td><span class="pill-ok">પૂર્ણ</span></td></tr>
+    <tr><td><strong>Phase 2.3</strong></td><td>Live Windows Adapters</td><td>Lazy <code>PlaywrightCdpSession</code>, <code>PywinautoUiaAdapter</code>, <code>MssCaptureAdapter</code>, અને zero-dependency <code>Win32SendInputAdapter</code> (<code>ctypes</code>).</td><td><span class="pill-ok">પૂર્ણ</span></td></tr>
+    <tr><td><strong>Phase 3</strong></td><td>Tier-2 Verifier, Cache &amp; Repatch</td><td><code>TwoTierVerifier</code> (rubric + cited evidence), Dual-Speed <code>AnchorCache</code>, અને <code>apply_redirect()</code> mid-flight DAG repatching.</td><td><span class="pill-ok">પૂર્ણ</span></td></tr>
+    <tr><td><strong>Phase 4</strong></td><td>Overlay HUD, Voice &amp; Kill-Switch</td><td>UI-agnostic <code>HudSnapshot</code>/<code>HighlightBox</code>, streaming voice barge-in (<code>barge_in_latency_ms</code>), <code>Ctrl+Shift+Esc</code> kill-switch અને lazy PySide6 HUD.</td><td><span class="pill-ok">પૂર્ણ</span></td></tr>
+    <tr><td><strong>Dev Setup</strong></td><td>Virtualenv &amp; Lint Checks</td><td><code>.venv</code> માં <code>pytest</code>, <code>pytest-asyncio</code>, <code>mypy</code>, <code>ruff</code> ઇન્સ્ટોલ; <code>ruff</code> 100% pass; <strong>68/69 tests pass</strong>.</td><td><span class="pill-ok">પૂર્ણ</span></td></tr>
+  </tbody>
+</table>
+
+<h3>સુરક્ષા નિયમ (Golden Safety Rule)</h3>
+<div class="callout-warn">
+  સ્વાયત્ત (autonomous) file, shell, કે GUI એક્શન <strong>ક્યારેય personal accounts, emails, passwords કે મહત્વની ફાઇલો પર ટેસ્ટ ન કરવા.</strong>
+  બધું ટેસ્ટિંગ હંમેશા <code>SandboxGuard</code> staging ફોલ્ડર અથવા અલગ Windows Sandbox / Hyper-V VM માં dummy ડેટા સાથે જ કરવું.
+</div>
+
+<!-- ==================== SECTION 2: 5-LAYER ARCHITECTURE ==================== -->
+<h2>2. 5-લેયર સિસ્ટમ આર્કિટેક્ચર</h2>
+<p>
+  આખો પ્રોજેક્ટ એકલા ડેવલપર માટે સરળતાથી બની શકે અને ધીમે ધીમે વિસ્તરી શકે તે માટે 5 સ્પષ્ટ લેયર્સમાં વહેંચાયેલો છે.
+  દરેક લેયર એક જ કોન્ટ્રાક્ટ — <code>schemas/ioif_state.schema.json</code> — દ્વારા વાતચીત કરે છે.
+</p>
+
+<div class="diagram-box">
+  <svg width="100%" viewBox="0 0 740 285" xmlns="http://www.w3.org/2000/svg" style="font-family: Nirmala UI, Segoe UI, sans-serif;">
+    <defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+      </marker>
+    </defs>
+    <!-- Layer 1 -->
+    <rect x="40" y="10" width="660" height="42" rx="8" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.5"/>
+    <text x="60" y="36" font-size="13" font-weight="700" fill="#1e3a8a">Layer 1 — Overlay &amp; Voice HUD</text>
+    <text x="680" y="36" font-size="11" text-anchor="end" fill="#1e40af">Phase 4: PySide6 / Tauri + ASR/VAD + Kill-Switch</text>
+    <line x1="370" y1="52" x2="370" y2="66" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+    <!-- Layer 2 -->
+    <rect x="40" y="68" width="660" height="44" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+    <text x="60" y="95" font-size="13" font-weight="700" fill="#14532d">Layer 2 — IOIF Runtime Kernel</text>
+    <text x="680" y="95" font-size="11" text-anchor="end" fill="#166534">Built (P1.2/P2.1): FSM + DAG + Planner + Runner + Verifier</text>
+    <line x1="370" y1="112" x2="370" y2="126" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+    <!-- Layer 3 -->
+    <rect x="40" y="128" width="660" height="42" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+    <text x="60" y="154" font-size="13" font-weight="700" fill="#78350f">Layer 3 — Dual-Speed Hybrid Router</text>
+    <text x="680" y="154" font-size="11" text-anchor="end" fill="#92400e">Built (P2.1/P2.2): HybridRouter + Fallback + Tree/Frame Diff</text>
+    <line x1="370" y1="170" x2="370" y2="184" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+    <!-- Layer 4 -->
+    <rect x="40" y="186" width="155" height="42" rx="6" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+    <text x="117" y="205" font-size="11.5" font-weight="700" text-anchor="middle" fill="#0c4a6e">1. API / FS</text>
+    <text x="117" y="220" font-size="9.5" text-anchor="middle" fill="#0369a1">~5–100 ms (Exact)</text>
+
+    <rect x="208" y="186" width="155" height="42" rx="6" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+    <text x="285" y="205" font-size="11.5" font-weight="700" text-anchor="middle" fill="#0c4a6e">2. Playwright / CDP</text>
+    <text x="285" y="220" font-size="9.5" text-anchor="middle" fill="#0369a1">~50–300 ms (DOM)</text>
+
+    <rect x="376" y="186" width="155" height="42" rx="6" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+    <text x="453" y="205" font-size="11.5" font-weight="700" text-anchor="middle" fill="#0c4a6e">3. Windows UIA</text>
+    <text x="453" y="220" font-size="9.5" text-anchor="middle" fill="#0369a1">~150–600 ms (Tree)</text>
+
+    <rect x="545" y="186" width="155" height="42" rx="6" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+    <text x="622" y="205" font-size="11.5" font-weight="700" text-anchor="middle" fill="#0c4a6e">4. Vision + HID</text>
+    <text x="622" y="220" font-size="9.5" text-anchor="middle" fill="#0369a1">~1–4 s (Fallback)</text>
+    <line x1="370" y1="228" x2="370" y2="241" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+    <!-- Layer 5 -->
+    <rect x="40" y="242" width="660" height="36" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+    <text x="60" y="265" font-size="12.5" font-weight="700" fill="#0f172a">Layer 5 — Safety &amp; Replay Engine</text>
+    <text x="680" y="265" font-size="10.5" text-anchor="end" fill="#334155">Built (P1.2): SandboxGuard + SHA-256 JSONL ReplayLogger</text>
+  </svg>
+  <div class="diagram-caption">આકૃતિ 1: IOIF-Desktop નું 5-લેયર આર્કિટેક્ચર અને 4-tier Hybrid Action Bus પ્રાથમિકતા ક્રમ.</div>
+</div>
+
+<!-- ==================== SECTION 3: PHASE 1.1 ==================== -->
+<h2>3. Phase 1.1 — ફાઉન્ડેશન સ્પેસિફિકેશન અને કોન્ટ્રાક્ટ</h2>
+<p>
+  કોઈપણ કોડ લખતાં પહેલાં 4 મુખ્ય દસ્તાવેજો બનાવીને પ્રોજેક્ટના નિયમો લૉક કરી દીધા જેથી આગળ કોઈ અવ્યવસ્થા કે rewrite ન થાય:
+</p>
+<ul>
+  <li><strong><code>README.md</code>:</strong> પ્રોજેક્ટનો ઓવરવ્યુ, 5-લેયર સ્ટેક, આખા ફોલ્ડરનું આયોજન અને sandbox-only સેફ્ટી નિયમ. (દરેક તબક્કા સાથે ચેકલિસ્ટ અપડેટ થાય છે.)</li>
+  <li><strong><code>docs/ARCHITECTURE_WINDOWS_SOLO.md</code>:</strong> Windows 10/11 only વ્યૂહરચના, Python-first કોર પછી native HUD, Dual-Speed loop (Slow VLM Planner + Fast deterministic/diff path), 4-tier routing priority, અને 12-મહિનાનો P1–P7 માઇલસ્ટોન પ્લાન.</li>
+  <li><strong><code>docs/IOIF_FORMAL_SPEC.md</code>:</strong> IOIF નું formal 14-state FSM, 5 હાર્ડ invariants (<code>I1</code>–<code>I5</code>), 3 risk tiers, ambiguity gating (પ્રશ્નોનો સ્પામ અટકાવવા માત્ર blocking slots પર જ પ્રશ્ન), mid-flight steering (<code>PAUSE</code>, <code>REDIRECT</code>, <code>KILL_SWITCH</code>), two-tier verification અને દરેક રનના experimental metrics.</li>
+  <li><strong><code>schemas/ioif_state.schema.json</code>:</strong> Draft 2020-12 JSON Schema (<code>0.1.0</code>), જેમાં <code>TaskBrief</code>, <code>ClarificationTurn</code>, <code>ActionNode</code>, <code>SteeringEvent</code>, <code>VerificationReport</code> અને <code>RunMetrics</code> ના સખત નિયમો છે.</li>
+</ul>
+
+<!-- ==================== SECTION 4: PHASE 1.2 ==================== -->
+<h2 class="page-break">4. Phase 1.2 — IOIF Runtime Kernel, સેફ્ટી અને રિપ્લે</h2>
+<p>
+  આ તબક્કામાં Phase 1.1 ના પેપર-સ્પેકને <strong>strict-typed, async-first Python 3.11+</strong> કોડમાં ફેરવ્યો.
+  પસંદ કરેલી કોડિંગ શૈલી: <strong>Advanced</strong> (<code>mypy --strict</code> કન્ફિગ, <code>asyncio</code>, minimal boilerplate) અને પ્રથમ AI Provider: <strong>Gemini</strong>.
+</p>
+
+<h3>4.1 પ્રોજેક્ટ કન્ફિગ, Errors અને Data Models</h3>
+<ul>
+  <li><strong><code>pyproject.toml</code> &amp; <code>.gitignore</code>:</strong> <code>src</code> layout, <code>pydantic&gt;=2.7</code>, <code>jsonschema&gt;=4.20</code>, <code>httpx&gt;=0.27</code>, અને dev extras (<code>pytest</code>, <code>pytest-asyncio</code>, <code>mypy</code>, <code>ruff</code>).</li>
+  <li><strong><code>src/ioif/errors.py</code>:</strong> 6 સ્પષ્ટ exception classes — <code>IOIFError</code> (base), <code>InvalidTransitionError</code>, <code>InvariantViolationError</code>, <code>SandboxViolationError</code>, <code>RetryExhaustedError</code>, <code>DAGValidationError</code> અને <code>SchemaValidationError</code>.</li>
+  <li><strong><code>src/ioif/models.py</code>:</strong> <code>ioif_state.schema.json</code> ના દરેક object નું Pydantic v2 મોડેલ (<code>extra="forbid"</code>, <code>validate_assignment=True</code>).
+    <ul>
+      <li><code>validate_against_schema()</code> કોઈપણ લાઇવ <code>RuntimeState</code> ને Draft 2020-12 JSON Schema સામે ચેક કરે છે.</li>
+      <li><code>to_schema_dict()</code> non-nullable <code>None</code> fields દૂર રાખે છે જેથી JSON Schema 100% pass થાય.</li>
+      <li><code>ActionNode</code> માં <code>risk_tier == IRREVERSIBLE</code> હોય તો આપમેળે <code>requires_approval = True</code> થઈ જાય છે (Invariant <code>I2</code>).</li>
+    </ul>
+  </li>
+</ul>
+
+<h3>4.2 Formal 14-State IOIF FSM Kernel (<code>src/ioif/fsm.py</code>)</h3>
+<div class="diagram-box">
+  <svg width="100%" viewBox="0 0 740 230" xmlns="http://www.w3.org/2000/svg" style="font-family: Nirmala UI, Segoe UI, sans-serif; font-size:9.5px;">
+    <defs>
+      <marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+      </marker>
+    </defs>
+    <!-- Row 1 main flow -->
+    <rect x="10" y="75" width="60" height="32" rx="14" fill="#e2e8f0" stroke="#334155"/><text x="40" y="95" text-anchor="middle" font-weight="700">IDLE</text>
+    <line x1="70" y1="91" x2="88" y2="91" stroke="#475569" marker-end="url(#fa)"/>
+
+    <rect x="90" y="75" width="92" height="32" rx="6" fill="#dbeafe" stroke="#1d4ed8"/><text x="136" y="95" text-anchor="middle" font-weight="700">INTERPRETING</text>
+    <line x1="182" y1="91" x2="202" y2="91" stroke="#475569" marker-end="url(#fa)"/>
+
+    <rect x="204" y="75" width="102" height="32" rx="6" fill="#dbeafe" stroke="#1d4ed8"/><text x="255" y="95" text-anchor="middle" font-weight="700">CONFIRMING</text>
+    <line x1="306" y1="91" x2="326" y2="91" stroke="#475569" marker-end="url(#fa)"/>
+
+    <rect x="328" y="75" width="78" height="32" rx="6" fill="#e0e7ff" stroke="#4338ca"/><text x="367" y="95" text-anchor="middle" font-weight="700">PLANNING</text>
+    <line x1="406" y1="91" x2="426" y2="91" stroke="#475569" marker-end="url(#fa)"/>
+
+    <rect x="428" y="75" width="88" height="32" rx="6" fill="#fef3c7" stroke="#b45309"/><text x="472" y="95" text-anchor="middle" font-weight="700">PLAN_PENDING</text>
+    <line x1="516" y1="91" x2="536" y2="91" stroke="#475569" marker-end="url(#fa)"/>
+
+    <rect x="538" y="75" width="84" height="32" rx="6" fill="#dcfce7" stroke="#15803d"/><text x="580" y="95" text-anchor="middle" font-weight="700">EXECUTING</text>
+    <line x1="622" y1="91" x2="642" y2="91" stroke="#475569" marker-end="url(#fa)"/>
+
+    <rect x="644" y="75" width="84" height="32" rx="6" fill="#fae8ff" stroke="#7e22ce"/><text x="686" y="95" text-anchor="middle" font-weight="700">VERIFYING</text>
+
+    <!-- Upper branch: CLARIFYING -->
+    <rect x="120" y="14" width="90" height="30" rx="6" fill="#ffedd5" stroke="#c2410c"/><text x="165" y="33" text-anchor="middle" font-weight="700">CLARIFYING</text>
+    <line x1="136" y1="75" x2="152" y2="45" stroke="#c2410c" marker-end="url(#fa)"/>
+    <line x1="178" y1="44" x2="162" y2="74" stroke="#c2410c" marker-end="url(#fa)"/>
+    <line x1="238" y1="75" x2="195" y2="45" stroke="#c2410c" stroke-dasharray="3,2" marker-end="url(#fa)"/>
+
+    <!-- Upper branch: Verify repair loop -->
+    <path d="M 686 75 L 686 24 L 367 24 L 367 74" fill="none" stroke="#7e22ce" stroke-dasharray="4,2" marker-end="url(#fa)"/>
+    <text x="526" y="18" text-anchor="middle" fill="#6b21a8" font-size="8.5">Fail -&gt; Replan (max 2 loops, IOIF mode only)</text>
+
+    <!-- Lower branch: PAUSED & STEERING -->
+    <rect x="468" y="136" width="76" height="28" rx="6" fill="#f1f5f9" stroke="#475569"/><text x="506" y="154" text-anchor="middle" font-weight="700">PAUSED</text>
+    <rect x="562" y="136" width="80" height="28" rx="6" fill="#cffafe" stroke="#0e7490"/><text x="602" y="154" text-anchor="middle" font-weight="700">STEERING</text>
+    <line x1="560" y1="107" x2="520" y2="135" stroke="#475569" marker-end="url(#fa)"/>
+    <line x1="595" y1="107" x2="600" y2="135" stroke="#0e7490" marker-end="url(#fa)"/>
+
+    <!-- Terminal states -->
+    <rect x="115" y="188" width="110" height="28" rx="12" fill="#dcfce7" stroke="#15803d"/><text x="170" y="206" text-anchor="middle" font-weight="700" fill="#166534">VERIFIED</text>
+    <rect x="255" y="188" width="118" height="28" rx="12" fill="#fef3c7" stroke="#b45309"/><text x="314" y="206" text-anchor="middle" font-weight="700" fill="#92400e">ROLLED_BACK</text>
+    <rect x="403" y="188" width="110" height="28" rx="12" fill="#e2e8f0" stroke="#475569"/><text x="458" y="206" text-anchor="middle" font-weight="700" fill="#334155">ABORTED</text>
+    <rect x="543" y="188" width="110" height="28" rx="12" fill="#fee2e2" stroke="#b91c1c"/><text x="598" y="206" text-anchor="middle" font-weight="700" fill="#991b1b">FAILED</text>
+    <line x1="686" y1="107" x2="686" y2="176" stroke="#475569" stroke-dasharray="3,2"/>
+    <text x="680" y="176" font-size="8" text-anchor="end" fill="#475569">All terminals -&gt; IDLE</text>
+  </svg>
+  <div class="diagram-caption">આકૃતિ 2: 14-state IOIF FSM. <code>standard</code> મોડમાં <code>CLARIFYING</code>, <code>CONFIRMING_INTENT</code>, <code>PLAN_PENDING</code>, <code>STEERING</code> અને repair loop બાયપાસ થાય છે.</div>
+</div>
+
+<table>
+  <thead>
+    <tr><th style="width:12%;">Invariant</th><th style="width:24%;">નામ</th><th style="width:64%;">કોડમાં શું ખાતરી કરે છે?</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>I1</strong></td><td>No Silent Success</td><td>બંને મોડમાં <code>EXECUTING → VERIFIED</code> બંધ. બધા mandatory criteria પાસ કરતો <code>VerificationReport</code> હોય તો જ <code>VERIFIED</code> માં જવાય.</td></tr>
+    <tr><td><strong>I2</strong></td><td>Irreversible Gate</td><td>delete/send જેવા <code>irreversible</code> નોડ માટે <code>approve_all_reversible()</code> કામ ન કરે; મંજૂરી વગર <code>standard</code> મોડમાં પણ ન ચાલે.</td></tr>
+    <tr><td><strong>I3</strong></td><td>Sandbox Guard</td><td>નોડ ચલાવતાં પહેલાં અને <code>TaskBrief.outputs</code> ના દરેક path ને <code>SandboxGuard</code> દ્વારા ચેક કરે છે.</td></tr>
+    <tr><td><strong>I4</strong></td><td>Bounded Retry</td><td>દરેક નોડ માટે <code>max_retries=2</code> (કુલ 3 પ્રયાસ) અને <code>max_verify_loops=2</code> ની મર્યાદા; infinite click-loop અશક્ય.</td></tr>
+    <tr><td><strong>I5</strong></td><td>Exact Baseline Parity</td><td><code>standard</code> અને <code>ioif</code> બંને એક જ કર્નલ, એક જ logger અને એક જ metrics વાપરે છે — ફક્ત transition policy અલગ.</td></tr>
+  </tbody>
+</table>
+<p>
+  ઉપરાંત <code>fsm.py</code> માં <strong>Kahn's Algorithm</strong> થી DAG cycle detection, <code>ready_nodes()</code>,
+  <code>invalidate_subgraph()</code> (done થયેલું કામ સાચવીને બાકીના નોડ ફરી પ્લાન કરવા), async <code>SteeringEvent</code> queue
+  અને formal-edge <code>handle_kill_switch()</code> સામેલ છે.
+</p>
+
+<h3>4.3 Windows Sandbox Guard (<code>src/safety/sandbox.py</code>)</h3>
+<p>Windows ના તમામ મુખ્ય path-escape હુમલાઓને અટકાવે છે:</p>
+<ul>
+  <li><code>..</code> path traversal અને mixed slashes (<code>/</code> vs <code>\</code>)</li>
+  <li>Sibling prefix trap (જેમ કે <code>sandbox_evil\a.txt</code> ને <code>sandbox\</code> ની અંદર ન ગણે — <code>is_relative_to</code> + <code>normcase</code>)</li>
+  <li>Root targeting protection (<code>allow_root=True</code> વગર root delete/write બ્લોક)</li>
+  <li>Empty / whitespace / null-byte (<code>\x00</code>) paths</li>
+  <li>Windows device namespaces (<code>\\.\PhysicalDrive0</code>, <code>\\?\GLOBALROOT</code>)</li>
+  <li>UNC network escapes (<code>\\server\share\file</code>)</li>
+  <li>NTFS Alternate Data Streams (<code>report.txt:hidden_stream</code>)</li>
+  <li>Symlink / NTFS junction ancestor escapes (નવી ફાઇલ બનાવતી વખતે પણ parent ancestors ચેક કરે છે)</li>
+</ul>
+
+<h3>4.4 Tamper-Evident Replay Logger (<code>src/replay/logger.py</code>)</h3>
+<ul>
+  <li><code>asyncio.Lock</code> થી protected append-only JSONL ફાઇલ લખે છે (concurrent writes પર પણ <code>seq</code> તૂટતો નથી).</li>
+  <li>દરેક લાઇનમાં <code>seq</code>, <code>prev_hash</code> (પહેલી લાઇન માટે <code>GENESIS_HASH</code>), અને <strong>SHA-256 <code>event_hash</code></strong> હોય છે — જે સીધા final JSON પર ગણાય છે.</li>
+  <li><code>verify_chain()</code> આખી ફાઇલ ચેક કરીને કોઈ છેડછાડ થઈ હોય તો કઈ લાઇન બદલાઈ તે ચોક્કસ બતાવે છે.</li>
+  <li><code>log_snapshot()</code> આખો schema-valid <code>RuntimeState</code> અને §7 derived metrics (<code>binary_task_success</code>, <code>missed_requirements_count</code>, backend latency, tokens, cost, <code>git_commit</code>) સેવ કરે છે.</li>
+</ul>
+
+<h3>4.5 Model-Agnostic AI Provider Layer (<code>src/providers/</code>)</h3>
+<ul>
+  <li><strong><code>base.py</code>:</strong> <code>@runtime_checkable ModelProvider</code> Protocol — ભવિષ્યમાં OpenAI, Claude કે local Ollama કર્નલ બદલ્યા વગર જોડી શકાય.</li>
+  <li><strong><code>gemini.py</code>:</strong> async <code>httpx</code> આધારિત Gemini REST adapter (<code>GEMINI_API_KEY</code> env var, JSON mode <code>responseMimeType</code>, token usage extraction, અને offline test માટે injectable <code>AsyncClient</code>).</li>
+</ul>
+
+<!-- ==================== SECTION 5: PHASE 2.1 ==================== -->
+<h2>5. Phase 2.1 — Actions, Hybrid Router, Verifier, Planner &amp; CLI</h2>
+<p>
+  આ તબક્કાથી IOIF-Desktop માત્ર સ્ટેટ-મશીન ન રહ્યું — હવે તે <strong>સાદા અંગ્રેજી વાક્યમાંથી પ્લાન બનાવી, sandbox માં સાચી ફાઇલો પર કામ કરી, તેને verify કરીને JSONL proof આપે છે.</strong>
+</p>
+
+<h3>5.1 <code>ActionBackend</code> અને <code>ApiFsBackend</code></h3>
+<ul>
+  <li><strong><code>src/actions/base.py</code>:</strong> ચારેય backends માટે એક જ <code>ActionBackend</code> protocol, <code>ActionResult</code> dataclass અને <code>BACKEND_PRIORITY = (API, CDP, UIA, VISION)</code>.</li>
+  <li><strong><code>src/actions/api_fs.py</code>:</strong> shell વગર 11 સુરક્ષિત ફાઇલ ઓપરેશન્સ:
+    <code>read_text</code>, <code>write_text</code>, <code>append_text</code>, <code>list_dir</code>, <code>stat_file</code>,
+    <code>copy_file</code>, <code>move_file</code>, <code>delete_file</code>, <code>read_json</code>, <code>write_json</code>, <code>read_csv_summary</code>.
+    (દરેક path <code>SandboxGuard</code> માંથી પસાર થાય છે; <code>asyncio.to_thread</code> થી non-blocking ચાલે છે.)</li>
+</ul>
+
+<h3>5.2 <code>HybridRouter</code> અને Steering-Preemptible DAG Runner (<code>src/router/hybrid.py</code>)</h3>
+<ul>
+  <li>દરેક <code>ActionNode</code> માટે candidate chain બનાવે છે (<code>API → CDP → UIA → Vision</code>) અને નિષ્ફળ જાય તો fallback કરે છે.</li>
+  <li><code>IOIFKernel.authorize_node_execution()</code> થી મંજૂરી/sandbox/retry ચેક કરે છે અને <code>record_node_outcome(..., executed_backend=...)</code> માં <strong>ખરેખર જે backend ચાલ્યો</strong> તેની latency નોંધે છે.</li>
+  <li>દરેક સ્ટેપ પહેલાં steering queue (<code>PAUSE</code>, <code>REDIRECT</code>, <code>KILL_SWITCH</code>) ચેક કરીને લાઇવ વચ્ચેથી રોકી શકે છે.</li>
+</ul>
+
+<h3>5.3 Tier-1 <code>DeterministicVerifier</code> (<code>src/ioif/verifier.py</code>)</h3>
+<p>
+  AI ના અંદાજા વગર, સીધા sandbox માં ચેક કરીને <code>PASS / FAIL / UNCERTAIN</code> evidence આપે છે.
+  સપોર્ટેડ assertions: <code>exists</code>, <code>min_bytes</code>, <code>max_bytes</code>, <code>extension</code>,
+  <code>contains</code>, <code>not_contains</code>, <code>regex</code>, <code>json_keys</code>, <code>csv_columns</code>, <code>min_csv_rows</code>.
+  <code>semantic</code> criteria ને Tier-2 evaluator ન હોય ત્યાં સુધી પ્રામાણિકપણે <code>UNCERTAIN</code> રાખે છે (ક્યારેય ખોટું <code>PASS</code> નહીં).
+</p>
+
+<h3>5.4 <code>IOIFPlanner</code>, <code>IOIFRunner</code> અને <code>cli.py</code></h3>
+<ul>
+  <li><strong><code>planner.py</code>:</strong> <code>interpret()</code> અને <code>plan()</code> JSON mode માં ચાલે છે, markdown fences સાફ કરે છે, Pydantic + <code>validate_dag()</code> થી validate કરે છે અને token usage ગણે છે.</li>
+  <li><strong><code>runner.py</code>:</strong> આખો lifecycle ચલાવે છે (<code>clarify</code> callback, <code>confirm_intent</code>, <code>approve_plan</code>, verify-repair loop) અને અંતે schema-validated snapshot સેવ કરે છે.</li>
+  <li><strong><code>cli.py</code>:</strong> <code>--mode both --dry-run</code> (offline) અથવા live Gemini સાથે બાજુ-બાજુએ તુલના:</li>
+</ul>
+
+<pre>mode       state        completion%  clarify  tokens   ms       chain_ok
+--------------------------------------------------------------------------
+standard   FAILED       0.0          0        440      6.39     True
+ioif       VERIFIED     100.0        1        640      4.40     True</pre>
+<div class="callout-ok">
+  <strong>આઉટપુટનો અર્થ:</strong> <code>standard</code> મોડ સ્પષ્ટીકરણ (<code>clarify</code>) અને repair loop સ્કીપ કરી ગયો એટલે
+  <code>Untitled Draft</code> લખીને <code>0.0%</code> પર ફેલ થયો. <code>ioif</code> મોડએ blocking પ્રશ્ન પૂછીને, verify કરીને
+  <strong><code>100.0% VERIFIED</code></strong> મેળવ્યું — બંનેના SHA-256 hash-chained JSONL logs <code>chain_ok = True</code>.
+</div>
+
+<!-- ==================== SECTION 6: PHASE 2.2 ==================== -->
+<h2>6. Phase 2.2 — Full 4-Tier Hybrid Action Bus અને Perception Diff</h2>
+<table>
+  <thead>
+    <tr><th style="width:24%;">ફાઇલ / મોડ્યુલ</th><th style="width:14%;">Tier</th><th style="width:36%;">સપોર્ટેડ Actions</th><th style="width:26%;">સેફ્ટી ગેટ</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>src/actions/cdp.py</code><br><code>CdpBackend</code></td>
+      <td>Tier 2 (CDP)</td>
+      <td><code>open_url</code>, <code>get_title</code>, <code>get_text</code>, <code>click_selector</code>, <code>fill_selector</code>, <code>wait_for_selector</code>, <code>screenshot_page</code></td>
+      <td>માત્ર <code>http/https</code>, <code>allowed_hosts</code> allowlist, sandboxed PNG screenshot.</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/uia.py</code><br><code>UiaBackend</code></td>
+      <td>Tier 3 (UIA)</td>
+      <td><code>list_windows</code>, <code>focus_window</code>, <code>inspect_tree</code>, <code>get_control_text</code>, <code>click_control</code>, <code>type_control</code></td>
+      <td><code>allowed_window_titles</code> allowlist (personal apps બ્લોક).</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/vision_hid.py</code><br><code>VisionHidBackend</code></td>
+      <td>Tier 4 (Vision)</td>
+      <td><code>capture_screen</code>, <code>click_xy</code>, <code>double_click_xy</code>, <code>type_text_hid</code>, <code>press_hotkey</code></td>
+      <td>ડિફોલ્ટ <code>allow_live_input=False</code>, sandboxed PNG, negative coords બ્લોક.</td>
+    </tr>
+    <tr>
+      <td><code>src/perception/diff.py</code></td>
+      <td>Dual-Speed</td>
+      <td><code>diff_ui_trees()</code> (added / removed / changed controls) &amp; <code>frame_changed()</code> (SHA-256 hash)</td>
+      <td>VLM ને આખા tree ને બદલે માત્ર delta મોકલી tokens અને latency ઘટાડે.</td>
+    </tr>
+  </tbody>
+</table>
+<p>
+  ત્રણેય નવા backends <strong>injectable adapter protocols</strong> (<code>CdpPageAdapter</code>, <code>UiaAdapter</code>,
+  <code>ScreenCaptureAdapter</code>, <code>HidInputAdapter</code>) વાપરે છે, જેથી Playwright/pywinauto/mss વગર પણ
+  offline unit tests સરળતાથી ચાલે અને આગળ live Windows adapters સીધા પ્લગ થઈ શકે.
+</p>
+
+<h3>6.1 Phase 2.3 — Live Windows Adapters (Lazy &amp; Safe)</h3>
+<p>
+  હવે ચારેય abstract adapter protocols માટે વાસ્તવિક Windows runtime adapters તૈયાર છે.
+  બધા ભારે packages <strong>optional extras</strong> (<code>.[browser]</code>, <code>.[uia]</code>, <code>.[vision]</code>,
+  <code>.[windows]</code>) તરીકે <code>pyproject.toml</code> માં ઉમેર્યા છે અને <strong>lazy import</strong> થાય છે — એટલે કે
+  Playwright કે pywinauto ઇન્સ્ટોલ ન હોય તો પણ કોર પ્રોજેક્ટ અને offline tests સરળતાથી ચાલે છે.
+</p>
+<table>
+  <thead>
+    <tr><th style="width:26%;">ફાઇલ / Adapter</th><th style="width:18%;">Dependency</th><th style="width:56%;">મુખ્ય કાર્ય અને સેફ્ટી ડિટેલ્સ</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>live_cdp.py</code><br><code>PlaywrightCdpSession</code></td>
+      <td><code>playwright</code> (lazy)</td>
+      <td>Async context manager (<code>async with</code>) થી Chromium/Edge લોન્ચ કરે છે; <code>_PlaywrightPageWrapper</code> સીધું <code>CdpPageAdapter</code> protocol પૂરું પાડે છે. શરૂ કર્યા વગર <code>.page</code> access કરે તો સ્પષ્ટ <code>RuntimeError</code>.</td>
+    </tr>
+    <tr>
+      <td><code>live_uia.py</code><br><code>PywinautoUiaAdapter</code></td>
+      <td><code>pywinauto</code> (lazy, Win32)</td>
+      <td><code>Desktop(backend="uia")</code> bridge — window matching, control exact/partial lookup, <code>bounds</code>, <code>automation_id</code> / <code>runtime_id</code>, <code>max_controls=200</code> cap, અને સુરક્ષિત edit/click handling.</td>
+    </tr>
+    <tr>
+      <td><code>live_vision_hid.py</code><br><code>MssCaptureAdapter</code></td>
+      <td><code>mss</code> (lazy)</td>
+      <td>PNG screen capture સીધું <code>SandboxGuard</code> મંજૂર કરેલા path પર સેવ કરે છે અને <code>(width, height)</code> આપે છે. Offline test માટે injectable <code>mss_factory</code> સપોર્ટ.</td>
+    </tr>
+    <tr>
+      <td><code>live_vision_hid.py</code><br><code>Win32SendInputAdapter</code></td>
+      <td><strong>Zero external deps</strong> (<code>ctypes</code>)</td>
+      <td>Pure stdlib Win32 <code>SendInput</code> mouse/keyboard/hotkey engine — absolute coordinate normalization (<code>[0..65535]</code>), Unicode typing (<code>KEYEVENTF_UNICODE</code>), અને hotkey chords માટે reverse key-up order. Win32 guard સાથે.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>6.2 Phase 3 — Tier-2 Semantic Verifier, Dual-Speed Cache &amp; Live Repatching</h3>
+<p>
+  આ તબક્કામાં IOIF ના ત્રણ મુખ્ય રિસર્ચ પિલર્સ કોડમાં ઉતાર્યા છે: <strong>પુરાવા-આધારિત semantic verification</strong>,
+  <strong>ઝડપી UIA anchor caching</strong>, અને <strong>પૂરું થયેલું કામ સાચવીને mid-flight DAG repatching</strong>.
+</p>
+<table>
+  <thead>
+    <tr><th style="width:28%;">ફાઇલ / મોડ્યુલ</th><th style="width:20%;">ભૂમિકા</th><th style="width:52%;">મુખ્ય વિગતો અને સેફ્ટી ગેરંટી</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>src/ioif/semantic_verifier.py</code><br><code>SemanticVerifier</code>, <code>TwoTierVerifier</code></td>
+      <td>Tier-2 Verification</td>
+      <td>પહેલાં Tier-1 deterministic checks ચાલે છે; પછી માત્ર <code>CheckType.SEMANTIC</code> માટે Gemini rubric-based JSON ચેક થાય છે. ખાલી evidence અથવા <em>"looks good"</em> જેવા અંદાજાને આપમેળે <code>UNCERTAIN</code> માં ડાઉનગ્રેડ કરે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/router/anchor_cache.py</code><br><code>AnchorCache</code>, <code>UiAnchor</code></td>
+      <td>Dual-Speed Fast Path</td>
+      <td><code>(window_title, logical_name)</code> → <code>UiAnchor</code> (control_id, type, bounds) cache કરે છે. <code>hit_rate</code>, invalidation અને JSON save/load સપોર્ટથી full-tree VLM re-grounding ઘટે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/ioif/steering.py</code><br><code>apply_redirect()</code></td>
+      <td>Mid-Flight Steering</td>
+      <td><code>EXECUTING → STEERING</code> માં જઈને બધા <code>DONE</code> નોડ સાચવે છે, બાકીના subgraph ને invalidate કરે છે, નવા subgraph ને <code>validate_dag()</code> થી જોડે છે અને મંજૂરી જોઈતી હોય તો <code>PLAN_PENDING</code> નહિ તો <code>EXECUTING</code> માં જાય છે.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>6.3 Phase 4 — Overlay HUD, Voice Barge-In &amp; Global Kill-Switch (<code>src/overlay/</code>)</h3>
+<p>
+  આ તબક્કાથી IOIF-Desktop ને <strong>માનવ-નિયંત્રણ (human-in-the-loop)</strong> ઇન્ટરફેસ મળ્યું છે.
+  બધો UI અને audio કોડ optional extras (<code>.[overlay]</code>, <code>.[voice]</code>) તરીકે lazy રાખ્યો છે જેથી કોર હલકો રહે અને
+  PySide6 કે Tauri/React બંને એક જ snapshot contract વાપરી શકે.
+</p>
+<table>
+  <thead>
+    <tr><th style="width:28%;">ફાઇલ / મોડ્યુલ</th><th style="width:20%;">ભૂમિકા</th><th style="width:52%;">મુખ્ય વિગતો અને સેફ્ટી ગેરંટી</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>src/overlay/hud_state.py</code><br><code>HudSnapshot</code>, <code>HighlightBox</code></td>
+      <td>HUD Data Contract</td>
+      <td><code>build_hud_snapshot()</code> લાઇવ <code>RuntimeState</code> માંથી progress %, active node, pending approvals, <code>has_irreversible_pending</code> અને bounding-box preview બનાવે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/overlay/voice.py</code> + <code>tts.py</code><br><code>VoiceSteeringController</code>, <code>GroqWhisperTranscriber</code>, <code>EdgeTtsSynthesizer</code></td>
+      <td>Voice Input &amp; JARVIS Reply</td>
+      <td>Skydive-style streaming mic (<strong><code>🎤 Speak</code></strong>, <code>Alt+M</code>, <code>EN-IN</code>/<code>ગુજરાતી</code>/<code>हिन्दी</code>/<code>EN-US</code>, <code>Auto</code> send, <strong><code>🎙 Steer</code></strong> barge-in) + <strong>Groq <code>whisper-large-v3-turbo</code></strong> STT + free neural <strong>JARVIS British butler TTS</strong> (<code>en-GB-RyanNeural</code>, <code>rate=-4%</code>, <code>pitch=-8Hz</code>, <code>/api/voice/speak</code> MP3, <code>🔊 Reply</code> toggle, replay buttons, auto-mute on barge-in, browser fallback &amp; ElevenLabs clone hook).</td>
+    </tr>
+    <tr>
+      <td><code>src/overlay/hotkey.py</code><br><code>KillSwitchBridge</code></td>
+      <td>Global Kill-Switch</td>
+      <td>ડિફોલ્ટ <code>Ctrl+Shift+Esc</code> (Win32 <code>RegisterHotKey</code>). ટ્રિગર થતાં જ <code>kernel.handle_kill_switch(rollback=...)</code> ચલાવીને સુરક્ષિત <code>ABORTED</code>/<code>ROLLED_BACK</code> માં લાવે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/vision_hid.py</code> + <code>live_vision_hid.py</code></td>
+      <td>GUI Click/Type Precision</td>
+      <td><code>normalized_1000</code> coordinate scaling (0..1000 → exact monitor pixels, DPI/resize safe), <code>type_text_hid</code> માં <code>press_enter</code> + UTF-16 emoji/Unicode + newline Enter, <code>press_hotkey</code> string parsing (<code>"ctrl+f"</code>) + <code>F1–F12</code>/<code>PgUp</code>/<code>PgDn</code>, અને <code>sleep_ms</code> (50–10000 ms). <code>Live Mouse/KB</code> OFF હોય તો <code>status='done'</code> ની જગ્યાએ સ્પષ્ટ <code>status='fail'</code>.</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/apps.py</code><br><code>open_app</code>, <code>open_url</code>, <code>list_running_apps</code>, <code>focus_window</code>, <code>close_app</code></td>
+      <td>Windows Apps &amp; Window Control</td>
+      <td>Zero-dependency Windows app launcher (<code>shutil.which</code> + Registry <code>App Paths</code> + URI schemes: Chrome, Edge, Notepad, VS Code, Explorer, Calculator, Word, Excel, PowerPoint, Settings, વગેરે), direct browser tab/search URL opener (<code>open_url</code>), Win32 <code>ctypes</code> <code>list_running_apps</code> / <code>focus_window</code>, અને protected-process guard સાથે <code>close_app</code>. <code>open_app</code> (cmd/powershell/raw path) અને <code>close_app</code> હંમેશા <code>I2</code> approval માંગે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/api_fs.py</code><br><code>make_dir</code>, <code>delete_dir</code>, <code>open_path</code>, <code>run_command</code></td>
+      <td>Folder Ops &amp; Shell / Apps</td>
+      <td>સંપૂર્ણ ફોલ્ડર મેનેજમેન્ટ (<code>make_dir</code>, recursive <code>delete_dir</code> with read-only cleanup + drive/home/OS root protection, directory-capable <code>copy_file</code>/<code>move_file</code>), Windows <code>open_path</code> (files/folders/URLs), અને opt-in <strong><code>Shell / Apps</code></strong> checkbox થી PowerShell/<code>cmd</code> (<code>run_command</code>, catastrophic OS-command block). <code>delete_file</code>, <code>delete_dir</code>, <code>run_command</code> અને executable <code>open_path</code> હંમેશા <code>I2</code> approval માંગે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/safety/sandbox.py</code><br><code>HostPathGuard</code></td>
+      <td>Full PC Access Mode</td>
+      <td>GUI માં opt-in <strong><code>Full PC Access</code></strong> toggle (ડિફોલ્ટ OFF). ON કરવાથી <code>C:\</code>, <code>D:\</code>, <code>Desktop</code>, <code>Documents</code> પર ગમે ત્યાં ફાઇલ બનાવી/વાંચી શકાય — પણ Windows OS સિસ્ટમ ફોલ્ડર્સ (<code>Windows</code>, <code>Program Files</code>, <code>System Volume Information</code>), device paths અને NTFS ADS સુરક્ષિત રીતે બ્લોક રહે છે અને <code>delete_file</code> હંમેશા approval માંગે છે (<code>I2</code>).</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/universal_files.py</code></td>
+      <td>Universal File Engine</td>
+      <td>Zero-extra-dep <strong>બધા major file formats</strong>: <code>.pdf</code> (Chrome/Edge + Gujarati Unicode / pure-Python PDF 1.4 fallback), <code>.docx</code>, <code>.xlsx</code>, <code>.pptx</code> (OOXML), images (<code>.png/.jpg/.webp/.bmp/.gif/.ico/.tiff</code> via Pillow), <code>.zip/.tar.gz</code> (zip-slip blocked), <code>.sqlite/.db</code> SQL queries, <code>convert_file</code>, અને કોઈપણ binary (<code>base64_encoded</code>).</td>
+    </tr>
+    <tr>
+      <td><code>src/overlay/web_gui.py</code> + <code>web_ui.html</code></td>
+      <td>Interactive Browser GUI</td>
+      <td>Zero-dependency localhost (<code>127.0.0.1:8765</code>) Control Center: chat input, Mode switch (<code>IOIF</code> vs <code>Standard</code>), clickable <code>CLARIFYING</code> / <code>CONFIRMING_INTENT</code> / <code>PLAN_PENDING</code> risk-tier approval cards, Kill-Switch, live sandbox file viewer, અને SHA-256 run history. Standalone HTML આગળ Tauri માં સીધું વાપરી શકાય.</td>
+    </tr>
+    <tr>
+      <td><code>src/overlay/pyside_hud.py</code></td>
+      <td>Lazy PySide6 Bar</td>
+      <td>Always-on-top, frameless floating HUD window (<code>.[overlay]</code> ઇન્સ્ટોલ હોય ત્યારે જ load થાય).</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>6.4 Live Multimodal Agent Loop &amp; Multi-Provider Brains</h3>
+<p>
+  <code>OfflineDemoProvider</code> ને GUI માંથી હટાવીને <strong>સાચા multimodal LLM/VLM brains</strong> અને
+  <strong>closed-loop <code>Observe → Think → Gate → Act → Verify</code></strong> એજન્ટ જોડવામાં આવ્યા છે.
+</p>
+<table>
+  <thead>
+    <tr><th style="width:28%;">ફાઇલ / મોડ્યુલ</th><th style="width:20%;">ભૂમિકા</th><th style="width:52%;">મુખ્ય વિગતો</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>src/providers/</code><br><code>gemini.py</code>, <code>openai_provider.py</code>, <code>ollama.py</code></td>
+      <td>Multimodal Brains</td>
+      <td>ત્રણેય adapters માં PNG vision (<code>images_png</code>), JSON mode અને token tracking સપોર્ટ: Google Gemini API, OpenAI-compatible (OpenAI/Groq/OpenRouter/LM Studio), અને 100% free local Ollama.</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/live_vision_hid.py</code><br><code>PilCaptureAdapter</code></td>
+      <td>Zero-Extra Vision</td>
+      <td><code>PIL.ImageGrab</code> થી live Windows desktop screenshots (<code>max_width=1280</code> PNG) — extra install વગર VLM ને real screen બતાવે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/ioif/agent_loop.py</code><br><code>LiveAgentLoop</code></td>
+      <td>Closed-Loop Agent</td>
+      <td>દરેક સ્ટેપે observation (files + recent outputs + live screenshot + steering notes) મોકલીને real tool execution, risk-tier approval (<code>I2</code>), mid-flight <code>REDIRECT</code>/<code>KILL</code> અને SHA-256 JSONL audit કરે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/vision_hid.py</code> + <code>live_vision_hid.py</code></td>
+      <td>GUI Click/Type Precision</td>
+      <td><code>normalized_1000</code> coordinate scaling (0..1000 → exact monitor pixels, DPI/resize safe), <code>type_text_hid</code> માં <code>press_enter</code> + UTF-16 emoji/Unicode + newline Enter, <code>press_hotkey</code> string parsing (<code>"ctrl+f"</code>) + <code>F1–F12</code>/<code>PgUp</code>/<code>PgDn</code>, અને <code>sleep_ms</code> (50–10000 ms). <code>Live Mouse/KB</code> OFF હોય તો <code>status='done'</code> ની જગ્યાએ સ્પષ્ટ <code>status='fail'</code>.</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/apps.py</code><br><code>open_app</code>, <code>open_url</code>, <code>list_running_apps</code>, <code>focus_window</code>, <code>close_app</code></td>
+      <td>Windows Apps &amp; Window Control</td>
+      <td>Zero-dependency Windows app launcher (<code>shutil.which</code> + Registry <code>App Paths</code> + URI schemes: Chrome, Edge, Notepad, VS Code, Explorer, Calculator, Word, Excel, PowerPoint, Settings, વગેરે), direct browser tab/search URL opener (<code>open_url</code>), Win32 <code>ctypes</code> <code>list_running_apps</code> / <code>focus_window</code>, અને protected-process guard સાથે <code>close_app</code>. <code>open_app</code> (cmd/powershell/raw path) અને <code>close_app</code> હંમેશા <code>I2</code> approval માંગે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/api_fs.py</code><br><code>make_dir</code>, <code>delete_dir</code>, <code>open_path</code>, <code>run_command</code></td>
+      <td>Folder Ops &amp; Shell / Apps</td>
+      <td>સંપૂર્ણ ફોલ્ડર મેનેજમેન્ટ (<code>make_dir</code>, recursive <code>delete_dir</code> with read-only cleanup + drive/home/OS root protection, directory-capable <code>copy_file</code>/<code>move_file</code>), Windows <code>open_path</code> (files/folders/URLs), અને opt-in <strong><code>Shell / Apps</code></strong> checkbox થી PowerShell/<code>cmd</code> (<code>run_command</code>, catastrophic OS-command block). <code>delete_file</code>, <code>delete_dir</code>, <code>run_command</code> અને executable <code>open_path</code> હંમેશા <code>I2</code> approval માંગે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/safety/sandbox.py</code><br><code>HostPathGuard</code></td>
+      <td>Full PC Access Mode</td>
+      <td>GUI માં opt-in <strong><code>Full PC Access</code></strong> toggle (ડિફોલ્ટ OFF). ON કરવાથી <code>C:\</code>, <code>D:\</code>, <code>Desktop</code>, <code>Documents</code> પર ગમે ત્યાં ફાઇલ બનાવી/વાંચી શકાય — પણ Windows OS સિસ્ટમ ફોલ્ડર્સ (<code>Windows</code>, <code>Program Files</code>, <code>System Volume Information</code>), device paths અને NTFS ADS સુરક્ષિત રીતે બ્લોક રહે છે અને <code>delete_file</code> હંમેશા approval માંગે છે (<code>I2</code>).</td>
+    </tr>
+    <tr>
+      <td><code>src/actions/universal_files.py</code></td>
+      <td>Universal File Engine</td>
+      <td>Zero-extra-dep <strong>બધા major file formats</strong>: <code>.pdf</code> (Chrome/Edge + Gujarati Unicode / pure-Python PDF 1.4 fallback), <code>.docx</code>, <code>.xlsx</code>, <code>.pptx</code> (OOXML), images (<code>.png/.jpg/.webp/.bmp/.gif/.ico/.tiff</code> via Pillow), <code>.zip/.tar.gz</code> (zip-slip blocked), <code>.sqlite/.db</code> SQL queries, <code>convert_file</code>, અને કોઈપણ binary (<code>base64_encoded</code>).</td>
+    </tr>
+    <tr>
+      <td><code>src/overlay/web_gui.py</code> + <code>web_ui.html</code></td>
+      <td>Dual Chat + Agent Hub</td>
+      <td><strong>Auto (Chat + Agent)</strong>, <strong>Chat Only (LLM + optional Screen vision)</strong>, <strong>Agent (IOIF / Standard)</strong>, multi-turn conversation memory, Markdown chat bubbles, <code>New Chat</code>, one-time <code>.env</code> key persistence (4 verified brains: Groq <code>gpt-oss-120b</code>, OpenRouter <code>nemotron-3.5-super-vl:free</code>, Gemini <code>3.5-flash-lite</code>, Local Ollama <code>qwen2.5:1.5b</code>), અને <code>start.ps1</code> / <code>start.bat</code> launcher.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>6.5 Phase 5 — Speed &amp; Security (Capability Broker, Injection Guard &amp; Profiler)</h3>
+<p>
+  આ તબક્કામાં IOIF-Desktop ને <strong>least-privilege HMAC-signed capability tokens</strong>,
+  <strong>prompt-injection defense &amp; untrusted-data quarantine</strong>, અને
+  <strong>per-backend latency profiling (p50/p95/fast-path)</strong> મળ્યાં છે — જેથી Phase 6 benchmarks અને
+  real-world desktop safety બંને production-grade રહે.
+</p>
+<table>
+  <thead>
+    <tr><th style="width:28%;">ફાઇલ / મોડ્યુલ</th><th style="width:20%;">ભૂમિકા</th><th style="width:52%;">મુખ્ય વિગતો અને સેફ્ટી ગેરંટી</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>src/safety/capabilities.py</code><br><code>CapabilityBroker</code>, <code>CapabilityToken</code></td>
+      <td>Least-Privilege Tokens</td>
+      <td>12 fine-grained capabilities (<code>fs:*</code>, <code>os:*</code>, <code>comms:send_message</code>, <code>web:navigate</code>, <code>ui:control</code>, <code>vision:*</code>) અને 3 profiles (<code>READ_ONLY</code>, <code>SANDBOX_AGENT</code>, <code>FULL_DESKTOP</code>). HMAC-SHA256 integrity, TTL expiry, <code>max_uses</code>, Kill-Switch token revocation, unknown-action fail-closed, અને full audit log.</td>
+    </tr>
+    <tr>
+      <td><code>src/safety/injection_guard.py</code><br><code>scan_untrusted_text()</code></td>
+      <td>Prompt-Injection Defense</td>
+      <td>7 attack families પકડે છે (<code>instruction_override</code>, <code>role_spoofing</code>, <code>secret_exfiltration</code>, <code>destructive_command</code>, <code>tool_call_hijack</code>, <code>approval_bypass</code>, <code>unicode_smuggling</code>). Invisible Unicode chars strip કરીને content ને <code>&lt;&lt;&lt;UNTRUSTED_DATA&gt;&gt;&gt;</code> માં quarantine કરે છે અને critical alert પર sensitive egress actions ને <code>IRREVERSIBLE</code> માં escalate કરે છે.</td>
+    </tr>
+    <tr>
+      <td><code>src/router/profiler.py</code><br><code>LatencyProfiler</code></td>
+      <td>Speed &amp; Benchmark Profiler</td>
+      <td>Per-backend (<code>api</code>, <code>cdp</code>, <code>uia</code>, <code>vision</code>) count, OK %, mean/<code>p50</code>/<code>p95</code>/max ms, fast-path hit rate, anchor cache hit rate, token totals, અને arXiv-ready Markdown/JSON summary.</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ==================== SECTION 7: BUGS, TESTS & TOOLCHAIN ==================== -->
+<h2>7. Dev Toolchain, સુધારેલી ભૂલો અને ટેસ્ટ પરિણામો</h2>
+
+<h3>7.1 પકડાયેલી અને સુધારેલી 5 સાચી ભૂલો</h3>
+<table>
+  <thead>
+    <tr><th style="width:6%;">#</th><th style="width:30%;">સમસ્યા</th><th style="width:64%;">કેવી રીતે સુધારી</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>1</td><td>Circular import (<code>fsm.py</code> ↔ <code>sandbox.py</code>)</td><td><code>fsm.py</code> માં structural <code>PathGuard</code> Protocol ઉમેરીને lazy import કર્યું; dependency graph સંપૂર્ણ acyclic.</td></tr>
+    <tr><td>2</td><td>Replay hash mismatch</td><td><code>datetime.isoformat()</code> (<code>+00:00</code>) અને Pydantic JSON (<code>Z</code>) અલગ હતા. સુધારીને final <code>model_dump(mode="json")</code> પર SHA-256 hash ગણ્યો.</td></tr>
+    <tr><td>3</td><td>Circular import (<code>verifier.py</code> ↔ <code>sandbox.py</code>)</td><td><code>verifier.py</code> માં પણ <code>PathGuard</code> Protocol વાપરીને <code>ioif</code> પેકેજને clean રાખ્યું.</td></tr>
+    <tr><td>4</td><td>Ruff lint &amp; async issues (65 items)</td><td>Import sorting, <code>E501</code> line wraps, <code>RUF002</code> en-dashes, <code>ASYNC250</code> (<code>asyncio.to_thread(input)</code>) અને <code>ASYNC240</code> સુધારીને <strong>0 errors</strong> કર્યા.</td></tr>
+    <tr><td>5</td><td>Repatch subgraph dangling ref (<code>planner.py</code>)</td><td>લાઇવ ડેમો દરમિયાન પકડાયું: <code>apply_redirect()</code> વખતે replacement subgraph <code>DONE</code> નોડ <code>n1</code> ને reference કરે ત્યારે <code>validate_dag()</code> અટકતું હતું. <code>known_ids=completed_node_ids</code> ઉમેરીને સુધાર્યું.</td></tr>
+  </tbody>
+</table>
+
+<h3>7.2 સંપૂર્ણ ટેસ્ટ સ્યુટ (22 Modules — 109 Pass, 1 Skip, 0 Fail)</h3>
+<table>
+  <thead>
+    <tr><th style="width:34%;">ટેસ્ટ ફાઇલ</th><th style="width:54%;">શું ચકાસે છે?</th><th style="width:12%;">પરિણામ</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>test_models_schema.py</code></td><td>Minimal + full state vs Draft 2020-12 JSON Schema, <code>I2</code> auto-flag</td><td><span class="pill-ok">PASS (3)</span></td></tr>
+    <tr><td><code>test_fsm.py</code></td><td>14×14 transition matrix (બંને મોડ), I1–I5, DAG cycle, steering, kill-switch</td><td><span class="pill-ok">PASS (12)</span></td></tr>
+    <tr><td><code>test_sandbox.py</code></td><td>Relative/abs, traversal, sibling prefix, device/UNC/ADS, symlink skip</td><td><span class="pill-ok">10P / 1S</span></td></tr>
+    <tr><td><code>test_host_access.py</code></td><td>HostPathGuard, folder ops, gated shell, Windows apps, <code>send_whatsapp_message</code>, click-breaker &amp; I2</td><td><span class="pill-ok">PASS (11)</span></td></tr>
+    <tr><td><code>test_replay_logger.py</code></td><td>SHA-256 chain, 25 concurrent writes, tamper detection, snapshot metrics</td><td><span class="pill-ok">PASS (4)</span></td></tr>
+    <tr><td><code>test_gemini_provider.py</code></td><td>Protocol check, mock <code>httpx</code> headers/JSON mode/tokens, missing key</td><td><span class="pill-ok">PASS (2)</span></td></tr>
+    <tr><td><code>test_live_brains.py</code></td><td>Gemini/OpenAI/Ollama PNG vision + JSON, LiveAgentLoop E2E, I1 hallucination block, chat memory, .env</td><td><span class="pill-ok">PASS (7)</span></td></tr>
+    <tr><td><code>test_fast_router.py</code></td><td>Fast-path routing (EN/GU/HI voice + <code>search_web</code> mojibake guard + direct YouTube <code>play_youtube_video</code>!), file sharing (<code>CF_HDROP</code>), transliteration, CSV lookup &amp; clipboard paste</td><td><span class="pill-ok">PASS (11)</span></td></tr>
+    <tr><td><code>test_actions_api_fs.py</code></td><td>11 FS/JSON/CSV ops, overwrite guard, sandbox escape rejection</td><td><span class="pill-ok">PASS (3)</span></td></tr>
+    <tr><td><code>test_universal_files.py</code></td><td>PDF/DOCX/XLSX/PPTX, PNG/JPG, ZIP (zip-slip block), SQLite, convert, binary</td><td><span class="pill-ok">PASS (2)</span></td></tr>
+    <tr><td><code>test_actions_cdp.py</code></td><td>CDP actions, <code>file://</code> &amp; host allowlist block, screenshot sandbox</td><td><span class="pill-ok">PASS (2)</span></td></tr>
+    <tr><td><code>test_actions_uia.py</code></td><td>Window allowlist, tree inspect, click/type/text controls</td><td><span class="pill-ok">PASS (1)</span></td></tr>
+    <tr><td><code>test_actions_vision_hid.py</code></td><td>Default live-input block, normalized_1000 scaling, press_enter, ctrl+f hotkey, sleep_ms</td><td><span class="pill-ok">PASS (3)</span></td></tr>
+    <tr><td><code>test_live_adapters.py</code></td><td>Playwright wrapper, fake pywinauto Desktop, fake mss, Win32 key/XY helpers</td><td><span class="pill-ok">PASS (4)</span></td></tr>
+    <tr><td><code>test_perception_diff.py</code></td><td>UIA added/removed/changed delta &amp; SHA-256 frame hash change</td><td><span class="pill-ok">PASS (2)</span></td></tr>
+    <tr><td><code>test_hybrid_router.py</code></td><td>Fallback telemetry attribution, full E2E IOIF run, steering preemption</td><td><span class="pill-ok">PASS (3)</span></td></tr>
+    <tr><td><code>test_verifier.py</code></td><td>All Tier-1 assertions, escape failure, semantic <code>UNCERTAIN</code></td><td><span class="pill-ok">PASS (2)</span></td></tr>
+    <tr><td><code>test_planner_runner.py</code></td><td>Fenced JSON, cyclic DAG reject, standard vs ioif, repair loop, ambiguity abort</td><td><span class="pill-ok">PASS (5)</span></td></tr>
+    <tr><td><code>test_phase3.py</code></td><td>TwoTierVerifier evidence guard, AnchorCache hit_rate/JSON, apply_redirect repatch</td><td><span class="pill-ok">PASS (3)</span></td></tr>
+    <tr><td><code>test_phase4_overlay.py</code></td><td>HUD snapshot, 6 voice intents, <strong>Whisper v3</strong> STT + noise filter + <strong><code>voice_vocab.json</code></strong>, JARVIS TTS sanitizer/defaults, barge-in, kill-switch, PySide6</td><td><span class="pill-ok">PASS (14)</span></td></tr>
+    <tr><td><code>test_phase5_security.py</code></td><td>HMAC capability tokens (tamper/expiry/revoke/max_uses/fail-closed), 7 injection attacks, quarantine, profiler</td><td><span class="pill-ok">PASS (4)</span></td></tr>
+    <tr><td><code>test_web_gui.py</code></td><td>HTTP API E2E (clarify → confirm → approve → VERIFIED) + traversal 403 block</td><td><span class="pill-ok">PASS (1)</span></td></tr>
+  </tbody>
+</table>
+
+<div class="callout-warn">
+  <strong>Windows Application Control નોંધ:</strong> <code>.venv</code> માં બધા પેકેજો (<code>pytest 9.2.0</code>, <code>pytest-asyncio 1.5.0</code>,
+  <code>mypy 2.5.0</code>, <code>ruff 0.17.8</code>, <code>pydantic 2.14.4</code>, <code>httpx 0.29.0</code>) સફળતાપૂર્વક ઇન્સ્ટોલ થયા છે.
+  <code>ruff check</code> અને <code>ruff format --check</code> 100% પાસ છે (73/73 files).
+  પરંતુ Windows Security Application Control એ <code>.venv</code> માં નવા ડાઉનલોડ થયેલા <code>rpds</code> અને <code>mypy</code> compiled <code>.pyd</code>
+  DLLs ને બ્લોક કર્યા છે. Base Python (<code>Python 3.14.6</code>) માં <code>rpds</code> મંજૂર હોવાથી બધા <strong>109/110 tests</strong> ત્યાંથી verified છે.
+  સુરક્ષા પોલિસી બંધ કર્યા વગર Dev VM / Smart App Control allowlist માંથી native <code>pytest</code>/<code>mypy</code> ચલાવી શકાય.
+</div>
+
+<!-- ==================== SECTION 8: REPO STRUCTURE & ROADMAP ==================== -->
+<h2>8. હાલનું ફોલ્ડર સ્ટ્રક્ચર (File Map)</h2>
+<pre>ioif-desktop-os/
+  pyproject.toml  |  .gitignore  |  README.md  |  start.ps1  |  start.bat
+  docs/
+    ARCHITECTURE_WINDOWS_SOLO.md      # Solo Windows strategy &amp; 12-month map
+    IOIF_FORMAL_SPEC.md               # Formal 14-state FSM &amp; invariants I1-I5
+    IOIF_SUMMARY_GUJARATI.html        # Living source for D:\IOIF\ PDF report
+  schemas/
+    ioif_state.schema.json            # Draft 2020-12 contract (v0.1.0)
+  src/
+    ioif/        errors.py, models.py, fsm.py, verifier.py, semantic_verifier.py,
+                 planner.py, runner.py, fast_router.py, agent_loop.py, steering.py, cli.py, demo.py
+    actions/     base.py, api_fs.py, universal_files.py, apps.py, translit.py, cdp.py, uia.py,
+                 vision_hid.py, live_cdp.py, live_uia.py, live_vision_hid.py
+    router/      hybrid.py, anchor_cache.py, profiler.py
+    perception/  diff.py
+    overlay/     hud_state.py, voice.py, tts.py, hotkey.py, pyside_hud.py, web_gui.py, web_ui.html
+    safety/      sandbox.py, capabilities.py, injection_guard.py
+    replay/      logger.py
+    providers/   base.py, env.py, gemini.py, openai_provider.py, ollama.py
+  tests/         22 test files (conftest.py + 21 test modules -> 109 pass, 1 skip)</pre>
+
+<!-- ==================== SECTION 9: FULL BUILD RECIPE (LIVING) ==================== -->
+<h2>9. સંપૂર્ણ Build Recipe — Scratch થી આખો Agent બનાવવાની રીત (Living Recipe)</h2>
+<div class="callout">
+  <strong>Living Recipe નિયમ:</strong> આ વિભાગ <strong>IOIF-Desktop</strong> ને શૂન્યથી (from scratch) ફરી બનાવી,
+  ચકાસી અને ચલાવવા માટેની સંપૂર્ણ step-by-step માર્ગદર્શિકા છે. જ્યારે પણ કોઈ નવું ફીચર, ટૂલ, મોડ્યુલ કે ફેઝ ઉમેરાશે
+  ત્યારે આ રેસીપી પણ આપમેળે અપડેટ કરવામાં આવશે.
+</div>
+
+<h3>9.1 જરૂરીયાતો અને Hardware (Prerequisites)</h3>
+<ul>
+  <li><strong>OS:</strong> Windows 10 / 11 (64-bit) — Win32 <code>ctypes</code>, <code>winreg</code> અને <code>os.startfile</code> આધારિત.</li>
+  <li><strong>Python:</strong> Python <code>&gt;=3.11</code> (હાલમાં <code>Python 3.14.6</code> પર verified; PATH પર Windows Store stub ટાળવો).</li>
+  <li><strong>Hardware:</strong> ઓછામાં ઓછી <code>8 GB RAM</code>, <code>4 CPU cores</code> (Cloud free APIs માટે પૂરતું; local Ollama માટે <code>qwen2.5:1.5b</code> ~986 MB recommended).</li>
+  <li><strong>Core Dependencies (<code>pyproject.toml</code>):</strong> <code>pydantic&gt;=2.7</code>, <code>jsonschema&gt;=4.20</code>, <code>httpx&gt;=0.27</code> (+ screenshots/images માટે <code>Pillow</code>).</li>
+  <li><strong>Optional Extras:</strong> <code>.[dev]</code> (<code>pytest</code>, <code>pytest-asyncio</code>, <code>mypy</code>, <code>ruff</code>), <code>.[browser]</code> (<code>playwright</code>), <code>.[uia]</code> (<code>pywinauto</code>), <code>.[vision]</code> (<code>mss</code>), <code>.[overlay]</code> (<code>PySide6</code>), <code>.[voice]</code> (<code>faster-whisper</code>).</li>
+  <li><strong>Browser:</strong> Google Chrome અથવા Microsoft Edge (Gujarati Unicode PDF printing અને WhatsApp Web / URL tabs માટે).</li>
+  <li><strong>AI API Keys (<code>.env</code>, gitignored):</strong> <code>GEMINI_API_KEY</code>, <code>GROQ_API_KEY</code>, <code>OPENROUTER_API_KEY</code> — અથવા key વગર 100% offline <strong>Local Ollama</strong>.</li>
+</ul>
+
+<h3>9.2 Step-by-Step Build Order (10 Layers)</h3>
+<table>
+  <thead>
+    <tr><th style="width:9%;">Step</th><th style="width:27%;">Layer / મુખ્ય ફાઇલો</th><th style="width:64%;">શું બનાવવું અને મુખ્ય ડિઝાઇન નિયમો</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>1</strong></td>
+      <td>Foundation Specs<br><code>docs/*.md</code>, <code>schemas/ioif_state.schema.json</code></td>
+      <td>14-state IOIF FSM, Hard Invariants <code>I1–I5</code>, Risk Tiers (<code>read_only</code>, <code>reversible</code>, <code>irreversible</code>), Hybrid priority (<code>API → CDP → UIA → Vision</code>) અને Draft 2020-12 JSON Schema contract નક્કી કરો.</td>
+    </tr>
+    <tr>
+      <td><strong>2</strong></td>
+      <td>Safety, Capabilities &amp; Injection Guard<br><code>src/safety/sandbox.py</code>, <code>capabilities.py</code>, <code>injection_guard.py</code></td>
+      <td><strong><code>SandboxGuard</code></strong> &amp; opt-in <strong><code>HostPathGuard</code></strong> (canonical path, OS-folder/device/ADS blocks), <strong><code>CapabilityBroker</code></strong> (HMAC-SHA256 least-privilege tokens, TTL/max_uses/revoke/fail-closed), અને <strong><code>injection_guard.py</code></strong> (7 attack families, zero-width Unicode strip, <code>&lt;&lt;&lt;UNTRUSTED_DATA&gt;&gt;&gt;</code> quarantine, sensitive egress escalation).</td>
+    </tr>
+    <tr>
+      <td><strong>3</strong></td>
+      <td>IOIF Core Kernel<br><code>src/ioif/errors.py</code>, <code>models.py</code>, <code>fsm.py</code></td>
+      <td>Strict Pydantic v2 models (<code>IRREVERSIBLE</code> પર આપમેળે <code>requires_approval=True</code>), async-safe <code>IOIFKernel</code>, <code>IOIF_TRANSITIONS</code> vs <code>STANDARD_TRANSITIONS</code> (parity <code>I5</code>), circular imports ટાળવા structural <code>PathGuard</code> Protocol, Kahn DAG validation (<code>known_ids</code>), steering queue અને kill-switch.</td>
+    </tr>
+    <tr>
+      <td><strong>4</strong></td>
+      <td>SHA-256 Replay Logger<br><code>src/replay/logger.py</code></td>
+      <td>Async-safe append-only JSONL trace logger. Final <code>model_dump(mode="json")</code> પર SHA-256 hash chain બનાવો (<code>Z</code> vs <code>+00:00</code> mismatch ટાળવા). <code>verify_chain()</code> થી tamper detection અને <code>log_snapshot()</code> થી §7 metrics.</td>
+    </tr>
+    <tr>
+      <td><strong>5</strong></td>
+      <td>Multi-Provider AI Brains<br><code>src/providers/*.py</code></td>
+      <td><code>ModelProvider</code> Protocol (<code>images_png</code> vision + JSON mode + token usage). 4 verified brains: <strong>Groq</strong> (<code>openai/gpt-oss-120b</code>), <strong>OpenRouter</strong> (<code>nvidia/nemotron-3.5-super-vl:free</code>), <strong>Gemini</strong> (<code>gemini-3.5-flash-lite</code>), અને <strong>Ollama</strong> (<code>qwen2.5:1.5b</code>). <code>env.py</code> થી one-time <code>.env</code> persistence (raw key ક્યારેય UI/log માં ન બતાવો).</td>
+    </tr>
+    <tr>
+      <td><strong>6</strong></td>
+      <td>Hybrid Action Bus<br><code>src/actions/*.py</code>, <code>src/router/*.py</code>, <code>src/perception/diff.py</code></td>
+      <td>
+        <strong>Tier 1 API/FS:</strong> <code>api_fs.py</code> (text/JSON/CSV, <code>make_dir</code>, recursive <code>delete_dir</code> read-only cleanup + root guard, folder <code>copy_file</code>/<code>move_file</code>, <code>open_path</code>, opt-in <code>run_command</code> PowerShell/<code>cmd</code>) + <code>universal_files.py</code> (<code>.pdf</code>, <code>.docx</code>, <code>.xlsx</code>, <code>.pptx</code>, images, <code>.zip/.tar.gz</code> zip-slip guard, <code>.sqlite</code>, <code>convert_file</code>, base64 binary).<br>
+        <strong>Tier 1 Windows Apps &amp; Messaging:</strong> <code>apps.py</code> (<code>open_app</code> Registry <code>App Paths</code> + URI schemes + <strong><code>Get-StartApps</code> / <code>shell:AppsFolder\</code> Microsoft Store/UWP/MSIX discovery</strong> with 60s TTL cache, <code>open_url</code> + <strong><code>_sanitize_url_encoding()</code></strong> anti-mojibake UTF-8 guard, <strong><code>search_web</code></strong> exact UTF-8 Google/YouTube/Bing search, <strong><code>play_youtube_video</code></strong> direct <code>/watch?v=...</code> lookup via <code>&amp;sp=CAI%253D</code> latest sort, <code>list_running_apps</code>, <code>AttachThreadInput</code> <code>focus_window</code>, <code>close_app</code>, keyboard-first <code>send_whatsapp_message</code> <code>Ctrl+N</code> / <code>whatsapp://send</code>, <strong><code>copy_file_to_clipboard</code></strong> Windows <code>CF_HDROP</code> via <code>Set-Clipboard -LiteralPath $env:IOIF_CLIP_PATH</code>, અને <strong><code>send_whatsapp_file</code></strong> <code>Ctrl+V</code> attachment sharing for PDF/DOCX/image/ZIP with <code>.env/.pem/.key</code> secret-file block).<br>
+        <strong>Tier 2 CDP &amp; Tier 3 UIA:</strong> <code>cdp.py</code>/<code>live_cdp.py</code> (Playwright) અને <code>uia.py</code>/<code>live_uia.py</code> (pywinauto) lazy adapters.<br>
+        <strong>Tier 4 Vision/HID:</strong> <code>vision_hid.py</code> (<code>normalized_1000</code>, <code>press_enter</code>, <code>"ctrl+f"</code> parsing, <code>sleep_ms</code>) + <code>live_vision_hid.py</code> (<code>PilCaptureAdapter</code>, <code>MssCaptureAdapter</code>, Win32 <code>ctypes</code> <code>Win32SendInputAdapter</code> with <code>move→40ms→down→30ms→up</code> + UTF-16).<br>
+        <strong>Router &amp; Diff:</strong> <code>hybrid.py</code> fallback telemetry, <code>anchor_cache.py</code>, અને <code>perception/diff.py</code>.
+      </td>
+    </tr>
+    <tr>
+      <td><strong>7</strong></td>
+      <td>Verification, Steering &amp; Agent Loop<br><code>src/ioif/verifier.py</code>, <code>semantic_verifier.py</code>, <code>steering.py</code>, <code>planner.py</code>, <code>runner.py</code>, <code>fast_router.py</code>, <code>agent_loop.py</code></td>
+      <td><code>TwoTierVerifier</code> (deterministic + evidence-guarded semantic), <code>apply_redirect()</code> (preserves <code>DONE</code> nodes), <strong><code>fast_router.py</code></strong> (provider-agnostic Step-1 deterministic intent router: EN/GU/HI voice, direct YouTube <code>play_youtube_video</code>, WhatsApp, apps, URLs, YouTube/Google search, screenshot, list/focus windows — બધા 4 AI brains એકસરખું કામ કરે!), અને <code>LiveAgentLoop</code>: <code>status="chat"</code> fast-path, <code>I1</code> verifier, <code>I2</code> forced approval, JSON normalization (<code>tool/args/nested</code> + auto-backend) + 1-shot repair retry (Ollama <code>num_ctx=4096</code>, OpenRouter <code>response_format</code> fallback), write-only <code>_DEDUP_ACTIONS</code>, monotonic blind click-loop breaker, અને auto-restore target window after <code>[Approve]</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>8</strong></td>
+      <td>Overlay, Voice &amp; Web Control Center<br><code>src/overlay/*.py</code>, <code>web_ui.html</code></td>
+      <td><code>hud_state.py</code>, <code>voice.py</code> (VAD/ASR barge-in + <strong><code>GroqWhisperTranscriber</code></strong> <code>whisper-large-v3</code> fallback + <code>verbose_json</code> noise filter + <strong><code>voice_vocab.json</code></strong>), <strong><code>tts.py</code></strong> (<code>AutoMultilingualTts</code>), <code>hotkey.py</code> (<code>Ctrl+Shift+Esc</code>), lazy <code>pyside_hud.py</code>, અને localhost-only <code>web_gui.py</code> + <code>web_ui.html</code> (<code>127.0.0.1:8765</code>, <strong>Live Streaming Voice</strong>: primary real-time <code>SpeechRecognition</code> + 1.5s silence auto-send + chime &amp; <code>#voiceStatusBar</code> waveform cues + <code>localStorage</code> language + 0 ms client-side <code>voice_vocab.json</code> + <code>🔊 Reply</code> + Kill-Switch).</td>
+    </tr>
+    <tr>
+      <td><strong>9</strong></td>
+      <td>Launchers &amp; Tests<br><code>start.ps1</code>, <code>start.bat</code>, <code>tests/*.py</code></td>
+      <td>One-click PowerShell/Batch launcher બનાવો જે <code>PYTHONPATH=src</code> સેટ કરી browser auto-open કરે. 20 test modules લખીને mock/offline + HTTP E2E + Windows security vectors ચકાસો; <code>ruff format</code> અને <code>ruff check</code> 0 errors રાખો.</td>
+    </tr>
+    <tr>
+      <td><strong>10</strong></td>
+      <td>Living Docs &amp; Benchmarks<br><code>docs/IOIF_SUMMARY_GUJARATI.html</code></td>
+      <td>દરેક નવા મોટા milestone પછી HTML અપડેટ કરી Headless Chrome થી <code>D:\IOIF\IOIF_Desktop_Project_Summary_Gujarati.pdf</code> ફરી જનરેટ કરો. આગળ Phase 5 (security/prompt-injection) અને Phase 6–7 (arXiv benchmarks) ઉમેરો.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>9.3 Quick-Start Commands (Install, Run, Test &amp; PDF Build)</h3>
+<pre># 1) Install dependencies (use real Python, avoid Windows Store stub)
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+# Optional Windows live adapters (when needed):
+# .venv\Scripts\python.exe -m pip install -e ".[windows,overlay,voice]"
+# Image/screenshot support (PilCaptureAdapter + universal image read/write):
+# python -m pip install pillow
+
+# 2) One-click launch (opens http://127.0.0.1:8765 automatically)
+.\start.ps1
+# OR double-click start.bat
+# OR run directly:
+$env:PYTHONPATH = "src"
+python -m overlay.web_gui --sandbox "D:\IOIF\gui_sandbox" --trace-dir "D:\IOIF\runs" --port 8765
+
+# 3) Lint &amp; Format check
+.venv\Scripts\ruff.exe format --check src tests
+.venv\Scripts\ruff.exe check src tests
+
+# 4) Offline 4-phase showcase CLI
+$env:PYTHONPATH = "src"
+python -m ioif.demo
+
+# 5) Regenerate Gujarati Living PDF (save to D:\IOIF\)
+Start-Process "C:\Program Files\Google\Chrome\Application\chrome.exe" -Wait -ArgumentList `
+  "--headless=new","--disable-gpu","--no-pdf-header-footer", `
+  "--print-to-pdf=D:\IOIF\IOIF_Desktop_Project_Summary_Gujarati.pdf", `
+  "file:///&lt;project-path&gt;/docs/IOIF_SUMMARY_GUJARATI.html"</pre>
+
+<h3>9.4 Permissions &amp; Approval Matrix (Safety Blueprint)</h3>
+<table>
+  <thead>
+    <tr><th style="width:26%;">GUI Checkbox (Default)</th><th style="width:42%;">કઈ શક્તિઓ (Actions) અનલોક થાય છે?</th><th style="width:32%;">Invariant <code>I2</code> Approval નિયમ</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong><code>Auto-approve Safe</code></strong><br>(Default: <strong>ON</strong>)</td>
+      <td><code>read_only</code> અને safe <code>reversible</code> actions (sandbox writes, <code>open_app</code> known apps, <code>open_url</code>, <code>focus_window</code>, live GUI clicks/typing) વગર અટક્યે ચાલે છે.</td>
+      <td><code>IRREVERSIBLE</code> actions પર કોઈ અસર નથી — હંમેશા <code>[Approve]</code> માંગશે!</td>
+    </tr>
+    <tr>
+      <td><strong><code>Full PC Access</code></strong><br>(Default: <strong>OFF</strong>)</td>
+      <td><code>HostPathGuard</code>: <code>C:\</code>, <code>D:\</code>, Desktop, Documents પર બધી files/folders read/write/make_dir/copy/move/delete_dir.</td>
+      <td>Windows OS folders/device/ADS block. <code>delete_file</code> &amp; <code>delete_dir</code> હંમેશા approval માંગે.</td>
+    </tr>
+    <tr>
+      <td><strong><code>Shell / Apps</code></strong><br>(Default: <strong>OFF</strong>)</td>
+      <td><code>run_command</code> (PowerShell/<code>cmd</code>) + <code>open_app</code>, <code>open_url</code>, <code>list_running_apps</code>, <code>focus_window</code>, <code>close_app</code>.</td>
+      <td><code>run_command</code>, <code>close_app</code>, <code>cmd</code>/<code>powershell</code>/raw exe હંમેશા approval માંગે.</td>
+    </tr>
+    <tr>
+      <td><strong><code>Live Mouse/KB</code></strong><br>(Default: <strong>OFF</strong>)</td>
+      <td><code>click_xy</code>, <code>double_click_xy</code>, <code>type_text_hid</code>, <code>press_hotkey</code>, <code>sleep_ms</code> (+ <code>Shell / Apps</code> સાથે <code>send_whatsapp_message</code>).</td>
+      <td><code>send_whatsapp_message</code> હંમેશા exact contact + message બતાવી approval માંગે (<code>I2</code>).</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>9.5 મુખ્ય Lessons Learned / Must-Avoid Traps (Real Debugging Recipe)</h3>
+<ol>
+  <li><strong>Structured/Keyboard &gt; Pixel Guessing:</strong> <code>gemini-3.5-flash-lite</code> pixel-only WhatsApp loop માં 7 વખત <code>click_xy</code> કરીને ફસાઈ ગયું હતું. Deterministic <code>send_whatsapp_message</code> (<code>Ctrl+N</code> → contact → <code>Down</code> → <code>Enter</code> → message → <code>Enter</code>) ~3 સેકન્ડમાં 100% reliable ચાલે છે (<code>Ctrl+F</code> ન વાપરો, કારણ કે ખુલ્લી chat માં તે in-chat search ખોલે છે).</li>
+  <li><strong>125% DPI Scaling &amp; Resized PNGs:</strong> <code>ImageGrab</code> <code>1920×1080</code> → saved PNG <code>1280×720</code> → <code>GetSystemMetrics</code> <code>1536×864</code>. હંમેશા VLM પાસે <code>space="normalized_1000"</code> (<code>0..1000</code>) લો અને પછી monitor pixels માં scale કરો.</li>
+  <li><strong><code>[Approve]</code> Chrome Focus Stealing:</strong> Control Center માં <code>[Approve]</code> ક્લિક કરતાં Chrome આગળ આવી જાય છે. <code>AttachThreadInput</code> + exact-title/<code>HWND</code> <code>focus_window()</code> થી target window auto-restore કરો.</li>
+  <li><strong>Deduplication ફક્ત file writes માટે રાખો:</strong> <code>capture_screen</code>/<code>click_xy</code>/<code>type_text_hid</code> ને duplicate blocker માં ન મૂકો — નહિતર agent નવો screenshot લીધા વગર stale image પર click કરશે.</li>
+  <li><strong>Electron/WebView2 Timing:</strong> WhatsApp/Chrome જેવી apps માં <code>SendInput</code> batch ને <code>move → 40ms → down → 30ms → up</code> અને text → <code>150ms</code> → <code>enter</code> રાખો.</li>
+  <li><strong>Windows File Safety:</strong> <code>extract_archive</code> માં <code>dest_guard = SandboxGuard(dest_dir)</code> (zip-slip block), SQLite માં <code>contextlib.closing(...)</code> (<code>WinError 32</code> ટાળવા), અને <code>subprocess</code> માં <code>shell=False</code> વાપરો.</li>
+  <li><strong>Localhost Proxy Quirk:</strong> Automated Python tests માં <code>ProxyHandler({})</code> વાપરો; <code>urllib</code> default proxy થી <code>127.0.0.1</code> પર <code>HTTP 400</code> આપી શકે.</li>
+</ol>
+
+<h2>10. આગળનો રોડમેપ (Next Phases)</h2>
+<table>
+  <thead>
+    <tr><th style="width:15%;">Phase</th><th style="width:55%;">મુખ્ય લક્ષ્ય (Deliverables)</th><th style="width:30%;">રિસર્ચ / પ્રોડક્ટ મહત્વ</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Phase 2.3</strong></td><td>Live Windows adapters: Playwright launcher, <code>pywinauto</code> UIA COM bridge, <code>mss</code> capture + Win32 <code>SendInput</code> (<code>ctypes</code>).</td><td><span class="pill-ok">પૂર્ણ</span> (વાસ્તવિક VM/dummy apps માટે તૈયાર)</td></tr>
+    <tr><td><strong>Phase 3</strong></td><td>Tier-2 Semantic Verifier (Gemini rubric + evidence), Dual-Speed UIA anchor cache, Mid-flight DAG repatching.</td><td><span class="pill-ok">પૂર્ણ</span> (58/59 tests verified)</td></tr>
+    <tr><td><strong>Phase 4</strong></td><td>Floating always-on-top HUD (PySide6 / Tauri), element highlight box, streaming voice barge-in (<code>faster-whisper + silero-vad</code>), global kill-switch.</td><td><span class="pill-ok">પૂર્ણ</span> (68/69 tests verified)</td></tr>
+    <tr><td><strong>Phase 5</strong></td><td>Capability broker (HMAC tokens), prompt-injection defense &amp; quarantine, per-backend p50/p95 latency profiler.</td><td><span class="pill-ok">પૂર્ણ</span> (98/99 tests verified)</td></tr>
+    <tr><td><strong>Phase 6–7</strong></td><td>Benchmark suite (<code>Standard vs IOIF</code>, <code>Vision vs Hybrid</code>), human study, GitHub release &amp; arXiv paper.</td><td>પ્રકાશન-યોગ્ય વૈજ્ઞાનિક પરિણામો.</td></tr>
+  </tbody>
+</table>
+
+<!-- ==================== SECTION 11: LIVING CHANGELOG ==================== -->
+<div style="break-inside: avoid;">
+<h2>11. અપડેટ લોગ (Living Changelog)</h2>
+<p>
+  જ્યારે પણ પ્રોજેક્ટમાં કોઈ નવું કામ, ફીચર કે ફેઝ પૂરો થશે ત્યારે તેની વિગતવાર ગુજરાતી સમજૂતી અહીં, ઉપરના વિભાગોમાં અને
+  <strong>Section 9 (Living Build Recipe)</strong> માં ઉમેરીને
+  <code>D:\IOIF\IOIF_Desktop_Project_Summary_Gujarati.pdf</code> ફરી જનરેટ કરવામાં આવશે.
+</p>
+<table>
+  <thead>
+    <tr><th style="width:12%;">Version</th><th style="width:18%;">તારીખ</th><th style="width:20%;">તબક્કાઓ</th><th style="width:50%;">ટૂંકો સાર</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>v1.33</strong></td>
+      <td>31-12-2026</td>
+      <td>Microsoft Store / Start Apps</td>
+      <td><code>apps.py</code> માં <code>list_start_apps()</code> + <code>_lookup_start_app()</code> (Windows <code>Get-StartApps</code> + 60s cache + <code>explorer.exe shell:AppsFolder\&lt;AppID&gt;</code>, <code>shell=False</code>) ઉમેર્યું — હવે <strong>ChatGPT Classic</strong>, <strong>ChatGPT</strong>, Canva, Notion, Slack, Photos, Snipping Tool જેવી <strong>બધી Microsoft Store / UWP / MSIX / Start Menu apps</strong> તરત open થાય છે! + <code>fast_router.py</code> trailing punctuation &amp; Store app aliases + <code>web_gui.py</code> <code>Cache-Control: no-store</code> + duplicate-segment voice guard (<strong>109/110 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.32</strong></td>
+      <td>31-12-2026</td>
+      <td>Real-Time Streaming Voice UX</td>
+      <td>બધા 7 live voice UX issues કાયમી રીતે fix: (1) broken noise-floor gate &amp; <code>Noisy Room/Balanced/Quiet</code> dropdown હટાવ્યું, (2) <strong>real-time streaming <code>SpeechRecognition</code></strong> ફરી primary બનાવ્યું (હવે બોલતી વખતે જ live fast typing થાય છે, Whisper <code>v3</code> auto-fallback તરીકે ready!), (3) <strong>1.5s silence auto-send</strong> (કોઈ button દબાવવાની જરૂર નથી!), (4) <strong>instant audio chime + pulsing <code>#voiceStatusBar</code> + live animated waveform + <code>Hearing: ...</code></strong> cues, (5) <code>localStorage</code> language memory + <strong>0 ms client-side <code>voice_vocab.json</code></strong> auto-fix, અને (6) fixed dropped <code>interim</code> words, zero confidence-killing drops, zero Windows mic contention &amp; rock-solid <code>cleanupVoiceSession()</code> (<strong>109/110 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.31</strong></td>
+      <td>31-12-2026</td>
+      <td>Whisper v3 Clarity &amp; Vocab</td>
+      <td><code>live-ioif-42a9b2c7</code> માં <code>"Search odoo.com"</code> → <code>"wood OD oo"</code>/<code>"uroo.com"</code>/<code>"voodoo.com"</code> થવાના 3 root causes કાયમી રીતે fix: (1) Full <strong><code>whisper-large-v3</code></strong> upgrade (turbo કરતા Indian English &amp; domain names પર ઘણી ઊંચી ચોકસાઈ) + <strong><code>Auto (EN/GU/HI)</code></strong> language mode, (2) <strong>distorting <code>DynamicsCompressor</code> અને <code>120 Hz</code> double-HP/<code>6.2 kHz</code> LP હટાવ્યા</strong> (WebRTC neural denoising + single 60–90 Hz rumble HP + <strong>64 kbps Opus</strong>), અને (3) clean vocab prompt + persistent <strong><code>D:\IOIF\voice_vocab.json</code></strong> (<code>utf-8-sig</code> BOM-safe, <code>GET/POST /api/voice/vocab</code>, GUI <strong><code>🎤 HEARD</code> + <code>Fix word</code></strong> button) + <code>"search the X"</code> fast-path (<strong>109/110 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.30</strong></td>
+      <td>31-12-2026</td>
+      <td>Search Mojibake Fix &amp; <code>search_web</code></td>
+      <td><code>live-ioif-7cab0f8f</code> માં Gemini એ ગુજરાતી <code>'ઓડું'</code> ને જાતે percent-encode કરતાં તૂટેલો URL (<code>%E0%AA%%20neg%C3%B3cios...</code>) → <code>àª% negÃ³ciosàª¡àª«</code> Chrome માં ખુલ્યો. કાયમી fix: (1) નવું <code>search_web(query, site, browser)</code> tool (exact Python UTF-8 encoding — LLM ક્યારેય <code>%XX</code> જાતે ન લખે!), (2) <code>open_url</code> માં <code>_sanitize_url_encoding()</code> (broken/truncated <code>%XX</code> hard-block + raw Unicode auto-encode), (3) <code>resolve_indic_search_term()</code> (<code>ઓડું</code>/<code>ઓડુ</code>/<code>ओडू</code> → <code>Odoo</code>, <code>પાયથોન</code> → <code>Python</code>, etc.), (4) EN/GU/HI Google search fast-path + Whisper tech-term prompt bias (<strong>108/109 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.29</strong></td>
+      <td>31-12-2026</td>
+      <td>Voice Noise Shield (DSP + Whisper)</td>
+      <td>ભારે background noise (fan/AC/TV/traffic) માટે 4-layer noise cancellation: (1) Browser Web Audio DSP chain (<code>echoCancellation</code>, <code>noiseSuppression</code>, 1-2 stage <code>highpass</code> 105–120 Hz rumble cut, <code>lowpass</code> 6.2–6.9 kHz hiss cut, <code>DynamicsCompressor</code>), (2) adaptive RMS noise-floor gate + live green/grey <code>VOICE/NOISE</code> level meter (noise-only audio upload skip), (3) <code>Noisy Room</code> / <code>Balanced</code> / <code>Quiet</code> modes (Balanced/Noisy માં auto DSP Whisper HD + browser confidence gate), અને (4) server-side <code>filter_whisper_payload()</code> (<code>temperature=0</code>, <code>verbose_json</code> <code>no_speech_prob</code>/<code>avg_logprob</code>/<code>compression_ratio</code> + repetition-loop &amp; hallucination block + EN/GU/HI command prompt) (<strong>107/108 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.28</strong></td>
+      <td>30-12-2026</td>
+      <td>Direct YouTube Video Play</td>
+      <td>નવું <code>play_youtube_video</code> tool (<code>find_youtube_video</code> + <code>&amp;sp=CAI%253D</code> upload-date sort → exact <code>https://www.youtube.com/watch?v=...</code> direct play, search page બદલે સીધો video play!), <code>Capability.BROWSER_NAVIGATE</code>, <code>fast_router.py</code> EN/GU/HI voice routing (compound WhatsApp+YouTube હજુ LLM ને જાય છે), અને <code>agent_loop.py</code> explicit anti-search-page rule (<strong>106/107 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.27</strong></td>
+      <td>30-12-2026</td>
+      <td>GU/HI Voice Parity</td>
+      <td><code>fast_router.py</code> માં Gujarati અને Hindi voice command patterns ઉમેર્યા (WhatsApp, screenshot, app open, YouTube search) — હવે <strong>Gemini, Groq, OpenRouter અને Ollama</strong> બધા 4 AI brains ગુજરાતી/હિન્દી/English voice પર એકસરખું કામ કરે છે! + Groq 4× duplicate-send bug fix (<code>send_whatsapp_message</code>/<code>file</code> added to <code>_DEDUP_ACTIONS</code>) અને text-only model awareness (<strong>105/106 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.26</strong></td>
+      <td>30-12-2026</td>
+      <td>Unicode Message Paste Fix</td>
+      <td><code>live-ioif-d28317f5</code> માં ગુજરાતી <code>'હેલ્લો'</code> Win32 <code>KEYEVENTF_UNICODE</code> થી WhatsApp WebView2 માં drop થતું હતું → <code>copy_text_to_clipboard()</code> + <code>_input_text_reliable()</code> (non-ASCII text માટે lossless <code>Ctrl+V</code> paste, <code>1.0s</code> composer wait, post-send screenshot verify rule) (<strong>104/105 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.25</strong></td>
+      <td>30-12-2026</td>
+      <td>Contacts CSV &amp; Fallback</td>
+      <td>Google/Phone Contacts CSV loader (<code>D:\IOIF\contacts.csv</code> → automatic exact phone lookup &amp; <code>whatsapp://send?phone=...</code> deep-link bypass), <code>contact_search_candidates()</code> two-pass fallback (English first + original script), અને <code>resolve_contact_match()</code> (<strong>103/104 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.24</strong></td>
+      <td>30-12-2026</td>
+      <td>Gujarati/Hindi Contact AI</td>
+      <td><code>src/actions/translit.py</code>: Gujarati/Devanagari → English contact transliteration (<code>ધર્મ</code>/<code>ધર્મને</code> → <code>Dharm</code>, <code>દર્શન</code> → <code>Darshan</code>, unseen names via schwa-deletion rules), persistent <code>D:\IOIF\contacts.json</code> alias book, LLM multilingual contact rule, અને WhatsApp auto-resolution so spoken Gujarati/Hindi always finds English-saved contacts (<strong>102/103 pass</strong>, 73/73 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.23</strong></td>
+      <td>30-12-2026</td>
+      <td>Auto Single Voice TTS</td>
+      <td>GUI voice selector dropdown હટાવ્યું — હવે કોઈ voice પસંદ કરવાની જરૂર નથી. <code>AutoMultilingualTts</code> આપમેળે text script પરથી English (<code>en-GB-RyanNeural</code>), Gujarati (<code>gu-IN-NiranjanNeural</code>), Hindi (<code>hi-IN-MadhurNeural</code>), અને other scripts (<code>en-US-BrianMultilingualNeural</code>) બોલે છે + live <strong>ElevenLabs <code>eleven_multilingual_v2</code></strong> exact-clone integration ready (101/102 pass, 72/72 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.22</strong></td>
+      <td>30-12-2026</td>
+      <td>JARVIS Voice Replies (TTS)</td>
+      <td><code>src/overlay/tts.py</code> (<code>EdgeTtsSynthesizer</code>: <code>en-GB-RyanNeural</code> deep British butler default, <code>rate=-4%</code>, <code>pitch=-8Hz</code>, plus <code>Thomas</code>/<code>Prabhat</code>/<code>Niranjan</code> &amp; ElevenLabs exact-clone hook), <code>POST /api/voice/speak</code> MP3 stream, GUI <strong><code>🔊 Reply</code></strong> toggle, voice selector, <code>■ Mute</code>, per-message replay buttons, auto-stop on mic/kill-switch, અને <strong>Section 9 Living Recipe</strong> અપડેટ (<strong>101/102 pass</strong>, 72/72 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.21</strong></td>
+      <td>30-12-2026</td>
+      <td>Skydive Voice Input</td>
+      <td>Browser-native streaming voice input (<strong><code>🎤 Speak</code></strong>, <code>Alt+M</code>, <code>EN-IN</code>/<code>ગુજરાતી</code>/<code>हिन्दी</code>/<code>EN-US</code>, <code>Auto</code> send toggle, pulsing red recording UI) + mid-flight voice steering (<strong><code>🎙 Steer</code></strong> → <code>/api/voice/intent</code>) + zero-dep <strong>Groq <code>whisper-large-v3-turbo</code></strong> fallback (<code>/api/voice/transcribe</code>), અને <strong>Section 9 Living Recipe</strong> અપડેટ (<strong>100/101 pass</strong>, 71/71 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.20</strong></td>
+      <td>30-12-2026</td>
+      <td>WhatsApp Send Button Fix</td>
+      <td><code>live-ioif-6fcf2668</code> માં WhatsApp WebView2 PDF preview modal <code>Enter</code> ignore કરતું હતું → <code>_find_whatsapp_send_button_logical()</code> (Pillow bottom-right emerald-green Send circle detector, DPI-scaled to logical pixels + <code>Enter</code> fallback + <code>preview_closed</code> verification) (99/100 pass, 71/71 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.19</strong></td>
+      <td>30-12-2026</td>
+      <td>File Sharing (WhatsApp / Clipboard)</td>
+      <td>Native Windows <code>CF_HDROP</code> file-sharing capability: <code>copy_file_to_clipboard</code> (<code>Set-Clipboard -LiteralPath $env:IOIF_CLIP_PATH</code>, injection-safe) + <code>send_whatsapp_file</code> (PDF/DOCX/image/ZIP <code>Ctrl+V</code> paste into WhatsApp Desktop + optional caption + <code>send=false</code> draft mode), secret-file block (<code>.env/.pem/.key</code>), <code>CapabilityBroker</code> + <code>injection_guard</code> egress rules, cross-provider fast-path (<em>"share X.pdf to Y in whatsapp from D:\"</em>), અને <strong>Section 9 Living Recipe</strong> અપડેટ (99/100 pass, 71/71 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.18</strong></td>
+      <td>30-12-2026</td>
+      <td>Phase 5 Security &amp; Speed</td>
+      <td><code>src/safety/capabilities.py</code> (HMAC-SHA256 <code>CapabilityBroker</code>, 12 capabilities, 3 profiles, Kill-Switch revocation), <code>src/safety/injection_guard.py</code> (7 attack families, Unicode strip, <code>&lt;&lt;&lt;UNTRUSTED_DATA&gt;&gt;&gt;</code> quarantine, egress escalation), <code>src/router/profiler.py</code> (p50/p95/fast-path profiler), GUI per-run scoped token + <code>/api/state</code> security metrics, <code>test_phase5_security.py</code>, અને <strong>Section 9 Living Recipe</strong> અપડેટ (98/99 pass, 71/71 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.17</strong></td>
+      <td>30-12-2026</td>
+      <td>Cross-Provider Parity</td>
+      <td><code>src/ioif/fast_router.py</code> (Gemini, Groq, OpenRouter, અને Ollama <code>qwen2.5:1.5b</code> બધા માટે 100% identical instant WhatsApp/apps/URL/screenshot/window actions with <code>I2</code> approval), JSON normalization + 1-shot repair retry, Ollama <code>num_ctx=4096</code>, OpenRouter <code>response_format</code> fallback, અને <strong>Section 9 Living Recipe</strong> અપડેટ (94/95 pass, 67/67 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.16</strong></td>
+      <td>30-12-2026</td>
+      <td>Living Build Recipe</td>
+      <td>નવો <strong>Section 9: સંપૂર્ણ Build Recipe</strong> ઉમેર્યો (Prerequisites, 10-layer step-by-step build order, install/run/lint/PDF commands, Permissions &amp; <code>I2</code> Approval Matrix, અને 7 real Lessons Learned). File Map &amp; counts updated (<code>apps.py</code>, <code>env.py</code>, <code>start.ps1</code>/<code>.bat</code>, 65/65 ruff clean, 90/91 pass). હવે દરેક નવા ફીચર સાથે આ recipe પણ auto-update થશે.</td>
+    </tr>
+    <tr>
+      <td><strong>v1.15</strong></td>
+      <td>30-12-2026</td>
+      <td>WhatsApp Macro Tool</td>
+      <td>Keyboard-first <code>send_whatsapp_message</code> (<code>Ctrl+N</code> → contact → <code>Down</code> → <code>Enter</code> → message → <code>Enter</code>, plus <code>whatsapp://send?phone=...</code> deep link &amp; <code>send=false</code> draft mode), zero pixel guessing, unconditionally gated by <code>I2</code> approval (<code>IRREVERSIBLE</code>) + click-loop breaker reset bug fix (90/91 pass, 65/65 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.14</strong></td>
+      <td>30-12-2026</td>
+      <td>Focus Lock &amp; Loop Fix</td>
+      <td><code>live-ioif-97f302b3</code> trace ના 2 root causes સુધાર્યા: (1) Control Center માં <code>[Approve]</code> દબાવવાથી Chrome આગળ આવી જતું હતું → Win32 <code>AttachThreadInput</code> + exact-title/HWND <code>focus_window()</code> + auto-restore target window before GUI actions, (2) <code>foreground_window</code> context + blind click-loop breaker (&ge;2 clicks → force re-capture/type) (88/89 pass, 65/65 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.13</strong></td>
+      <td>30-12-2026</td>
+      <td>GUI Loop Bug Fix</td>
+      <td>Live trace (<code>live-ioif-61e90868</code>) થી પકડાયેલી મોટી ભૂલ સુધારી: <code>_DEDUP_ACTIONS</code> ફક્ત file-write actions પૂરતું મર્યાદિત કરીને <code>capture_screen</code>/<code>click_xy</code>/<code>type_text_hid</code>/<code>focus_window</code> વારંવાર ચલાવવા દીધા, <code>latest_screenshot_step</code> ઉમેર્યું, Electron/WebView2 માટે click/enter timing સુધારી (<code>move→40ms→down→30ms→up</code>, <code>150ms</code> enter), અને <code>focus_window</code> <code>is_foreground</code> report કરે છે (88/89 pass, 65/65 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.12</strong></td>
+      <td>30-12-2026</td>
+      <td>Vision/HID Precision</td>
+      <td><code>normalized_1000</code> VLM click scaling (DPI/resize safe), <code>type_text_hid(press_enter=true)</code> + UTF-16/newline support, <code>"ctrl+f"</code> hotkey parsing, <code>F1–F12</code>/<code>PgUp</code>/<code>PgDn</code>, <code>sleep_ms</code>, અને <code>Live Mouse/KB</code> OFF હોય ત્યારે ખોટા <code>done</code> ને બદલે સ્પષ્ટ <code>fail</code> (87/88 pass, 65/65 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.11</strong></td>
+      <td>30-12-2026</td>
+      <td>Windows Apps Access</td>
+      <td><code>src/actions/apps.py</code>: zero-dep <code>open_app</code> (App Paths registry + PATH + aliases), <code>open_url</code> (new Chrome/Edge tab + direct YouTube/Google search), <code>list_running_apps</code>, <code>focus_window</code>, અને <code>close_app</code> (Win32 <code>ctypes</code>). Current <code>permissions</code> context + stale-history fix (86/87 pass, 65/65 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.10</strong></td>
+      <td>30-12-2026</td>
+      <td>Folder Ops &amp; Shell / Apps</td>
+      <td><code>make_dir</code>, recursive <code>delete_dir</code> (read-only cleanup + drive/home/OS root guard), folder <code>copy_file</code>, <code>open_path</code> (files/folders/URLs), અને opt-in <strong><code>Shell / Apps</code></strong> (<code>run_command</code> PowerShell/cmd). <code>delete_dir</code>, <code>run_command</code>, executable <code>open_path</code> હંમેશા <code>I2</code> approval માંગે છે (83/84 pass, 64/64 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.9</strong></td>
+      <td>30-12-2026</td>
+      <td>Full PC Access</td>
+      <td>Opt-in <code>HostPathGuard</code> + GUI <strong><code>Full PC Access</code></strong> toggle (all drives/Desktop/Documents allowed; Windows OS system dirs, device paths &amp; ADS blocked; <code>delete_file</code> always prompts <code>I2</code>), <code>test_host_access.py</code> (80/81 pass, 64/64 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.8</strong></td>
+      <td>30-12-2026</td>
+      <td>Universal File Engine</td>
+      <td><code>src/actions/universal_files.py</code>: native <code>.pdf</code>, <code>.docx</code>, <code>.xlsx</code>, <code>.pptx</code>, images (Pillow), <code>.zip/.tar.gz</code> (zip-slip fix), <code>.sqlite/.db</code>, <code>convert_file</code>, binary base64, widened <code>I1</code> filename check &amp; inline PDF/image preview (78/79 pass, 63/63 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.7</strong></td>
+      <td>30-12-2026</td>
+      <td>Dual LLM + Agent</td>
+      <td>Skydive-style unified <strong>Auto (Chat + Agent)</strong> + <strong>Chat Only (LLM)</strong> with multi-turn memory, Markdown replies, Invariant <code>I1</code> hallucination blocker, duplicate-action stop, one-time <code>.env</code> persistence (Groq <code>gpt-oss-120b</code>, OpenRouter <code>nemotron-3.5-super-vl:free</code>, Gemini <code>3.5-flash-lite</code>, Ollama <code>qwen2.5:1.5b</code>), અને <code>start.ps1</code>/<code>start.bat</code> (76/77 pass, 61/61 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.6</strong></td>
+      <td>29-12-2026</td>
+      <td>Live Brain &amp; Agent</td>
+      <td>Multimodal <code>GeminiProvider</code>, <code>OpenAIProvider</code>, <code>OllamaProvider</code>, zero-extra <code>PilCaptureAdapter</code>, closed-loop <code>LiveAgentLoop</code>, upgraded Live Control Center GUI (no fake demo default), અને <code>test_live_brains.py</code> (73/74 pass, 60/60 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.5</strong></td>
+      <td>29-12-2026</td>
+      <td>Phase 4.1 GUI</td>
+      <td>Interactive localhost Browser Control Center (<code>web_gui.py</code> + standalone <code>web_ui.html</code>): live IOIF gates, risk-tier approvals, Kill-Switch, sandbox preview, <code>test_web_gui.py</code> (69/70 pass, 56/56 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.4</strong></td>
+      <td>29-12-2026</td>
+      <td>Demo &amp; Fix</td>
+      <td><code>src/ioif/demo.py</code> (4-phase live showcase: Standard vs IOIF, I3/I2 blocks, Voice barge-in + Repatch + AnchorCache + Diff + HUD + Kill-Switch) અને <code>validate_dag(known_ids=...)</code> bug fix (68/69 pass, 54/54 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.3</strong></td>
+      <td>29-12-2026</td>
+      <td>Phase 4</td>
+      <td>Overlay HUD contract (<code>HudSnapshot</code>/<code>HighlightBox</code>), streaming voice barge-in (<code>VoiceSteeringController</code> + <code>barge_in_latency_ms</code>), <code>Ctrl+Shift+Esc</code> kill-switch bridge, lazy PySide6 HUD, અને <code>test_phase4_overlay.py</code> (68/69 pass, 53/53 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.2</strong></td>
+      <td>29-12-2026</td>
+      <td>Phase 3</td>
+      <td><code>TwoTierVerifier</code> / <code>SemanticVerifier</code> (cited-evidence guard), <code>AnchorCache</code> (hit_rate + JSON persistence), <code>apply_redirect()</code> mid-flight DAG repatching, અને <code>test_phase3.py</code> (58/59 pass, 47/47 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.1</strong></td>
+      <td>29-12-2026</td>
+      <td>Phase 2.3</td>
+      <td>Live Windows adapters (<code>PlaywrightCdpSession</code>, <code>PywinautoUiaAdapter</code>, <code>MssCaptureAdapter</code>, zero-dep <code>Win32SendInputAdapter</code>), optional extras in <code>pyproject.toml</code>, <code>test_live_adapters.py</code> (55/56 pass, 43/43 ruff clean).</td>
+    </tr>
+    <tr>
+      <td><strong>v1.0</strong></td>
+      <td>29-12-2026</td>
+      <td>P1.1, P1.2, P2.1, P2.2</td>
+      <td>પ્રારંભિક સંપૂર્ણ ગુજરાતી રિપોર્ટ: 4 ફાઉન્ડેશન સ્પેક્સ, IOIF કર્નલ (14 states, I1–I5), Windows SandboxGuard, SHA-256 ReplayLogger, Gemini adapter, 4-tier Hybrid Action Bus (API/CDP/UIA/Vision), Perception diff, Planner/Runner/CLI demo, dev tools setup અને 51/52 tests verification.</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+</body>
+</html>
