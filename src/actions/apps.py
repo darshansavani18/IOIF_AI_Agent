@@ -262,7 +262,72 @@ def resolve_app_executable(
     return None
 
 
-def open_app(app: str, args: list[str] | None = None) -> dict[str, Any]:
+def _focus_opened_window(
+    hints: list[str],
+    *,
+    timeout_s: float = 1.6,
+    poll_s: float = 0.12,
+    sleep_fn: Any = time.sleep,
+) -> dict[str, Any] | None:
+    """Poll briefly for a launched/updated app or browser window and bring it to the front."""
+    if os.name != "nt":
+        return None
+    clean_hints = [h.strip().lower() for h in hints if h and h.strip()]
+    if not clean_hints:
+        return None
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    best_fallback: dict[str, Any] | None = None
+    while True:
+        wins = list_running_apps(limit=150)["windows"]
+        # Pass 1: exact content/site/app hint excluding the Control Center itself.
+        for hint in clean_hints:
+            for w in wins:
+                low = w["title"].lower()
+                if "ioif-desktop" in low:
+                    continue
+                if hint in low:
+                    return focus_window(w["title"], hwnd=int(w["hwnd"]))
+        # Pass 2: remember a matching window even if it wasn't excluded (last resort).
+        if best_fallback is None:
+            for hint in clean_hints:
+                for w in wins:
+                    if hint in w["title"].lower():
+                        best_fallback = w
+                        break
+                if best_fallback is not None:
+                    break
+        if time.monotonic() >= deadline:
+            break
+        sleep_fn(poll_s)
+    if best_fallback is not None:
+        return focus_window(best_fallback["title"], hwnd=int(best_fallback["hwnd"]))
+    return None
+
+
+def _url_focus_hints(url: str, browser: str | None = None) -> list[str]:
+    hints: list[str] = []
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.netloc or "").lower().removeprefix("www.").removeprefix("m.")
+    domain_stem = host.split(".")[0] if host else ""
+    if domain_stem and len(domain_stem) >= 3:
+        hints.append(domain_stem)
+    b = (browser or "").strip().lower()
+    if "chrome" in b:
+        hints.extend(["google chrome", "chrome"])
+    elif "edge" in b or "msedge" in b:
+        hints.extend(["microsoft edge", "edge"])
+    elif "firefox" in b:
+        hints.append("firefox")
+    elif "brave" in b:
+        hints.append("brave")
+    else:
+        hints.extend(["google chrome", "microsoft edge", "firefox", "brave"])
+    return hints
+
+
+def open_app(
+    app: str, args: list[str] | None = None, *, bring_to_front: bool = True
+) -> dict[str, Any]:
     """Launch a Windows application, URI scheme, or Store/Start Menu app without a shell."""
     target = resolve_app_executable(app)
     if target is None:
@@ -272,10 +337,25 @@ def open_app(app: str, args: list[str] | None = None) -> dict[str, Any]:
         )
 
     clean_args = [str(a) for a in (args or []) if a is not None and str(a) != ""]
+    hints = [app.strip().rstrip(".!")]
+    if not target.lower().startswith(("shell:appsfolder\\", *_URI_SCHEMES)):
+        stem = Path(target).stem
+        if stem and stem.lower() != hints[0].lower():
+            hints.append(stem)
+
     if target.lower().startswith(_URI_SCHEMES):
         if hasattr(os, "startfile"):
             os.startfile(target)  # type: ignore[attr-defined]
-            return {"app": app, "target": target, "kind": "uri", "launched": True}
+            focused = (
+                _focus_opened_window(hints, timeout_s=1.8) is not None if bring_to_front else False
+            )
+            return {
+                "app": app,
+                "target": target,
+                "kind": "uri",
+                "launched": True,
+                "focused": focused,
+            }
         raise RuntimeError("Launching Windows URI schemes is only supported on Windows.")
 
     creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
@@ -290,12 +370,16 @@ def open_app(app: str, args: list[str] | None = None) -> dict[str, Any]:
             stdin=subprocess.DEVNULL,
             creationflags=creationflags if os.name == "nt" else 0,
         )
+        focused = (
+            _focus_opened_window(hints, timeout_s=2.2) is not None if bring_to_front else False
+        )
         return {
             "app": app,
             "target": target,
             "kind": "start_app",
             "pid": proc.pid,
             "launched": True,
+            "focused": focused,
         }
 
     proc = subprocess.Popen(
@@ -306,12 +390,14 @@ def open_app(app: str, args: list[str] | None = None) -> dict[str, Any]:
         stdin=subprocess.DEVNULL,
         creationflags=creationflags if os.name == "nt" else 0,
     )
+    focused = _focus_opened_window(hints, timeout_s=1.6) is not None if bring_to_front else False
     return {
         "app": app,
         "executable": target,
         "args": clean_args,
         "pid": proc.pid,
         "launched": True,
+        "focused": focused,
     }
 
 
@@ -356,14 +442,22 @@ def _sanitize_url_encoding(url: str) -> str:
     return raw
 
 
-def open_url(url: str, browser: str | None = None) -> dict[str, Any]:
-    """Open an http(s) URL (new tab) in the requested browser or system default."""
+def open_url(
+    url: str,
+    browser: str | None = None,
+    *,
+    bring_to_front: bool = True,
+    focus_fn: Any | None = None,
+) -> dict[str, Any]:
+    """Open an http(s) URL (new tab) and bring the browser window to the front."""
     import webbrowser
 
     raw = url.strip()
     if not raw.lower().startswith(("http://", "https://")):
         raise ValueError("Only http:// and https:// URLs are allowed in open_url.")
     raw = _sanitize_url_encoding(raw)
+    hints = _url_focus_hints(raw, browser)
+    do_focus = focus_fn if focus_fn is not None else _focus_opened_window
 
     if browser and browser.strip().lower() not in {"default", "system", ""}:
         b_key = _BROWSER_ALIASES.get(browser.strip().lower(), browser.strip())
@@ -381,10 +475,35 @@ def open_url(url: str, browser: str | None = None) -> dict[str, Any]:
             stdin=subprocess.DEVNULL,
             creationflags=creationflags if os.name == "nt" else 0,
         )
-        return {"url": raw, "browser": exe, "pid": proc.pid, "opened": True}
+        focused = do_focus(hints, timeout_s=1.6) is not None if bring_to_front else False
+        return {"url": raw, "browser": exe, "pid": proc.pid, "opened": True, "focused": focused}
 
     webbrowser.open(raw, new=2)
-    return {"url": raw, "browser": "default", "opened": True}
+    focused = do_focus(hints, timeout_s=1.6) is not None if bring_to_front else False
+    return {"url": raw, "browser": "default", "opened": True, "focused": focused}
+
+
+_SITE_SEARCH_TEMPLATES: Final[dict[str, tuple[str, str]]] = {
+    "google": ("google", "https://www.google.com/search?q={q}"),
+    "youtube": ("youtube", "https://www.youtube.com/results?search_query={q}"),
+    "yt": ("youtube", "https://www.youtube.com/results?search_query={q}"),
+    "wikipedia": ("wikipedia", "https://en.wikipedia.org/w/index.php?search={q}"),
+    "wiki": ("wikipedia", "https://en.wikipedia.org/w/index.php?search={q}"),
+    "github": ("github", "https://github.com/search?q={q}"),
+    "reddit": ("reddit", "https://www.reddit.com/search/?q={q}"),
+    "stackoverflow": ("stackoverflow", "https://stackoverflow.com/search?q={q}"),
+    "stack overflow": ("stackoverflow", "https://stackoverflow.com/search?q={q}"),
+    "amazon": ("amazon", "https://www.amazon.in/s?k={q}"),
+    "flipkart": ("flipkart", "https://www.flipkart.com/search?q={q}"),
+    "imdb": ("imdb", "https://www.imdb.com/find/?q={q}"),
+    "bing": ("bing", "https://www.bing.com/search?q={q}"),
+    "duckduckgo": ("duckduckgo", "https://duckduckgo.com/?q={q}"),
+    "ddg": ("duckduckgo", "https://duckduckgo.com/?q={q}"),
+    "maps": ("maps", "https://www.google.com/maps/search/{q}"),
+    "google maps": ("maps", "https://www.google.com/maps/search/{q}"),
+    "spotify": ("spotify", "https://open.spotify.com/search/{q}"),
+    "mdn": ("mdn", "https://developer.mozilla.org/en-US/search?q={q}"),
+}
 
 
 def search_web(
@@ -394,21 +513,24 @@ def search_web(
     browser: str | None = None,
     opener: Any = open_url,
 ) -> dict[str, Any]:
-    """Search Google or YouTube using exact Python UTF-8 URL encoding (never LLM %XX)."""
-    clean_q = query.strip()
+    """Search Google, YouTube, Wikipedia, GitHub, Reddit, Amazon, etc. with exact UTF-8."""
+    clean_q = query.strip().rstrip(".!?।").strip()
     if not clean_q:
         raise ValueError("Missing or empty parameter: 'query'")
-    target_site = (site or "google").strip().lower()
+    target_site = (site or "google").strip().lower().removeprefix("www.")
     encoded = urllib.parse.quote_plus(clean_q)
-    if target_site in {"youtube", "yt"}:
-        url = f"https://www.youtube.com/results?search_query={encoded}"
-        canonical_site = "youtube"
-    elif target_site in {"bing"}:
-        url = f"https://www.bing.com/search?q={encoded}"
-        canonical_site = "bing"
+    entry = _SITE_SEARCH_TEMPLATES.get(target_site)
+    if entry is not None:
+        canonical_site, tmpl = entry
+        url = tmpl.format(q=encoded)
+    elif "." in target_site and re.match(r"^[a-z0-9.-]+$", target_site):
+        # Any other domain falls back cleanly to Google site: search (still inside the site!).
+        canonical_site = target_site
+        site_q = urllib.parse.quote_plus(f"site:{target_site} {clean_q}")
+        url = f"https://www.google.com/search?q={site_q}"
     else:
-        url = f"https://www.google.com/search?q={encoded}"
         canonical_site = "google"
+        url = f"https://www.google.com/search?q={encoded}"
     open_res = opener(url, browser=browser)
     return {
         "query": clean_q,
@@ -595,7 +717,13 @@ def focus_window(title: str, *, hwnd: int | None = None) -> dict[str, Any]:
             attached = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
         sw_restore = 9
         sw_show = 5
+        hwnd_topmost = -1
+        hwnd_notopmost = -2
+        swp_flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
         user32.ShowWindow(target_hwnd, sw_restore if user32.IsIconic(target_hwnd) else sw_show)
+        # Brief topmost pulse reliably beats Windows 11 foreground lock without staying pinned.
+        user32.SetWindowPos(target_hwnd, hwnd_topmost, 0, 0, 0, 0, swp_flags)
+        user32.SetWindowPos(target_hwnd, hwnd_notopmost, 0, 0, 0, 0, swp_flags)
         user32.BringWindowToTop(target_hwnd)
         user32.SetForegroundWindow(target_hwnd)
     finally:

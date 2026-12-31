@@ -35,7 +35,7 @@ _WA_FILE_RE = re.compile(
     r"(?:\s+(?:on|in|via)\s+whatsapp)?"
     r"(?:\s+from\s+[\"']?(?P<dir>[A-Za-z]:\\[^\"']*)[\"']?)?"
     r"(?:\s+(?:on|in|via)\s+whatsapp)?"
-    r"(?:\s+(?:with\s+caption|saying)\s+[\"']?(?P<caption>.+?)[\"']?)?\s*$",
+    r"(?:\s+(?:with\s+caption|saying)\s+[\"']?(?P<caption>.+?)[\"']?)?[.\s!।]*$",
     re.IGNORECASE,
 )
 
@@ -49,27 +49,51 @@ _WA_SEND_RE = re.compile(
     r"(?:send|write|type|drop)\s+(?:a\s+)?(?:(?:message|msg|text)\s+)?"
     r"[\"']?(?P<msg>.+?)[\"']?"
     r"(?:\s+(?:message|msg|text))?\s+to\s+(?P<target>[A-Za-z0-9 +\-_]{1,40}?)"
-    r"(?:\s+(?:on|in|via)\s+whatsapp)?\s*$",
+    r"(?:\s+(?:on|in|via)\s+whatsapp)?[.\s!।]*$",
     re.IGNORECASE,
 )
 _WA_MSG_TO_RE = re.compile(
     r"^\s*(?:(?:open|launch|focus)\s+(?:the\s+)?whatsapp(?:\s+app(?:lication)?)?\s+(?:and|then)\s+)?"
     r"(?:message|msg|text|whatsapp)\s+(?P<target>[A-Za-z0-9 +\-_]{1,40}?)\s+"
     r"(?:saying|that|:)?\s*[\"']?(?P<msg>.+?)[\"']?"
-    r"(?:\s+(?:on|in|via)\s+whatsapp)?\s*$",
+    r"(?:\s+(?:on|in|via)\s+whatsapp)?[.\s!।]*$",
     re.IGNORECASE,
 )
 
+_SUPPORTED_SITE_NAMES = (
+    r"wikipedia|wiki|youtube|google|github|reddit|stackoverflow|amazon|flipkart|"
+    r"imdb|bing|duckduckgo|spotify|maps|mdn"
+)
+# "Open Wikipedia on Chrome and search Doctor Doom."
+# "Go to GitHub in Chrome and search fastapi"
+_OPEN_SITE_AND_SEARCH_RE = re.compile(
+    r"^\s*(?:open|go\s+to|visit|launch)\s+(?:the\s+)?"
+    rf"(?P<site>{_SUPPORTED_SITE_NAMES})(?:\.(?:com|org|in))?"
+    r"(?:\s+(?:on|in|using)\s+(?P<browser1>chrome|edge|firefox|brave))?"
+    r"\s+(?:and\s+(?:then\s+)?(?:search|find|look\s+up)(?:\s+for)?\s+)"
+    r"[\"']?(?P<query>.+?)[\"']?"
+    r"(?:\s+(?:on|in|using)\s+(?P<browser2>chrome|edge|firefox|brave))?[.\s!।]*$",
+    re.IGNORECASE,
+)
+# "Search Doctor Doom on Wikipedia (in Chrome)."
+_SEARCH_ON_SITE_RE = re.compile(
+    r"^\s*(?:search|find|look\s+up)\s+(?:for\s+)?(?:the\s+)?"
+    r"[\"']?(?P<query>.+?)[\"']?"
+    rf"\s+(?:on|in)\s+(?:the\s+)?(?P<site>{_SUPPORTED_SITE_NAMES})(?:\.(?:com|org|in))?"
+    r"(?:\s+(?:in|on|using)\s+(?P<browser>chrome|edge|firefox|brave))?[.\s!।]*$",
+    re.IGNORECASE,
+)
 # YouTube / Google search in browser:
 #  - "open new tab in chrome and open youtube.com and then search virat kohli"
 #  - "search virat kohli on youtube"
+#  - "search TMKOC on YouTube."
 #  - "search python tutorial on google in chrome"
 _YT_SEARCH_RE = re.compile(
     r"(?:open\s+(?:a\s+)?new\s+tab\s+in\s+(?P<browser1>chrome|edge|firefox|brave)\s+and\s+)?"
     r"(?:(?:open|go\s+to)\s+(?:the\s+)?youtube(?:\.com)?\s+(?:and\s+(?:then\s+)?)?)?"
-    r"search\s+(?:for\s+)?[\"']?(?P<query>.+?)[\"']?"
+    r"search\s+(?:for\s+)?(?:the\s+)?[\"']?(?P<query>.+?)[\"']?"
     r"(?:\s+(?:on|in)\s+(?:the\s+)?(?P<site>youtube|google))?"
-    r"(?:\s+(?:in|on|using)\s+(?P<browser2>chrome|edge|firefox|brave))?\s*$",
+    r"(?:\s+(?:in|on|using)\s+(?P<browser2>chrome|edge|firefox|brave))?[.\s!।]*$",
     re.IGNORECASE,
 )
 
@@ -78,29 +102,67 @@ _OPEN_URL_RE = re.compile(
     r"^\s*(?:open|go\s+to|visit|launch)\s+"
     r"(?:(?:a\s+)?new\s+tab\s+(?:in\s+(?P<browser1>chrome|edge|firefox|brave)\s+)?(?:and\s+)?(?:open\s+)?)?"
     r"(?P<url>(?:https?://)?[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?(?:\.[a-z]{2,})+(?:/\S*)?)"
-    r"(?:\s+(?:in|on|using)\s+(?P<browser2>chrome|edge|firefox|brave))?\s*$",
+    r"(?:\s+(?:in|on|using)\s+(?P<browser2>chrome|edge|firefox|brave))?[.\s!]*$",
     re.IGNORECASE,
 )
+_SITE_ALIASES: dict[str, str] = {
+    "youtube": "https://www.youtube.com",
+    "wikipedia": "https://en.wikipedia.org",
+    "wiki": "https://en.wikipedia.org",
+    "google": "https://www.google.com",
+    "gmail": "https://mail.google.com",
+    "github": "https://github.com",
+    "reddit": "https://www.reddit.com",
+    "stackoverflow": "https://stackoverflow.com",
+    "flipkart": "https://www.flipkart.com",
+    "spotify": "https://open.spotify.com",
+    "maps": "https://www.google.com/maps",
+    "instagram": "https://www.instagram.com",
+    "facebook": "https://www.facebook.com",
+    "linkedin": "https://www.linkedin.com",
+    "twitter": "https://x.com",
+    "x": "https://x.com",
+    "netflix": "https://www.netflix.com",
+    "amazon": "https://www.amazon.in",
+}
 
 # Simple screenshot: "take screenshot", "capture screen", "take screentshot again"
 _SCREENSHOT_RE = re.compile(
     r"^\s*(?:take|capture|grab)\s+(?:a\s+)?(?:screen\s*shot|screentshot|screen)"
-    r"(?:\s+(?:again|now|please))?\s*$",
+    r"(?:\s+(?:again|now|please))?[.\s!।]*$",
     re.IGNORECASE,
 )
 
 # Running apps list: "list running apps", "show open windows"
 _LIST_APPS_RE = re.compile(
-    r"^\s*(?:list|show|get)\s+(?:all\s+)?(?:my\s+)?(?:running|open)\s+(?:apps|applications|windows)\s*$",
+    r"^\s*(?:list|show|get)\s+(?:all\s+)?(?:my\s+)?(?:running|open)\s+(?:apps|applications|windows)[.\s!।]*$",
     re.IGNORECASE,
 )
 
 # Focus window: "focus whatsapp", "switch to chrome"
 _FOCUS_RE = re.compile(
     r"^\s*(?:focus|switch\s+to|bring\s+up)\s+(?:the\s+)?(?P<title>[A-Za-z0-9 _\-]{2,40}?)"
-    r"(?:\s+(?:app|window))?\s*$",
+    r"(?:\s+(?:app|window))?[.\s!।]*$",
     re.IGNORECASE,
 )
+
+_TRAILING_SEARCH_SITE_RE = re.compile(
+    r"\s+(?:on|in|using)\s+(?:the\s+)?"
+    rf"(?:{_SUPPORTED_SITE_NAMES}|chrome|edge|firefox|brave)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _clean_search_query(raw: str) -> str:
+    """Strip sentence punctuation & any leftover 'on YouTube/Google' tail from voice queries."""
+    cleaned = raw.strip().strip("\"'").rstrip(".!?।").strip()
+    while True:
+        trimmed = _TRAILING_SEARCH_SITE_RE.sub("", cleaned).strip().rstrip(".!?।").strip()
+        if trimmed == cleaned:
+            break
+        cleaned = trimmed
+    return cleaned
+
 
 # Play/open actual YouTube video (resolves /watch?v=... directly, zero pixel clicking!).
 _EN_PLAY_YT_RE = re.compile(
@@ -521,13 +583,47 @@ def try_route_fast_action(
                     summary=f"Opened {'latest ' if latest else ''}YouTube video for {query!r}.",
                 )
 
-    if ("search" in low or low.startswith("google ")) and (
+    if ("search" in low or "find" in low or "look up" in low or low.startswith("google ")) and (
         _has(available_actions, BackendType.API, "search_web")
         or _has(available_actions, BackendType.API, "open_url")
     ):
+        # 4a) Explicit "Open <site> (on Chrome) and search <query>" or "Search <query> on <site>".
+        if _has(available_actions, BackendType.API, "search_web"):
+            m_os = _OPEN_SITE_AND_SEARCH_RE.match(text)
+            if m_os:
+                site_name = m_os.group("site").lower()
+                query = _clean_search_query(m_os.group("query"))
+                browser = (m_os.group("browser1") or m_os.group("browser2") or "chrome").lower()
+                if query:
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="search_web",
+                        params={"query": query, "site": site_name, "browser": browser},
+                        risk_tier=RiskTier.REVERSIBLE,
+                        thought=(
+                            f"Direct {site_name.title()} search for {query!r} in "
+                            f"{browser.title()} (never searching '{query} {site_name}' on Google)."
+                        ),
+                        summary=f"Opened {site_name.title()} and searched for {query!r}.",
+                    )
+            m_sos = _SEARCH_ON_SITE_RE.match(text)
+            if m_sos and m_sos.group("site").lower() != "youtube":
+                site_name = m_sos.group("site").lower()
+                query = _clean_search_query(m_sos.group("query"))
+                browser = (m_sos.group("browser") or "chrome").lower()
+                if query:
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="search_web",
+                        params={"query": query, "site": site_name, "browser": browser},
+                        risk_tier=RiskTier.REVERSIBLE,
+                        thought=f"Direct {site_name.title()} search for {query!r} in {browser}.",
+                        summary=f"Searched {site_name.title()} for {query!r}.",
+                    )
+
         m_yt = _YT_SEARCH_RE.match(text)
         if m_yt and (m_yt.group("site") or "youtube" in low or "google" in low):
-            query = m_yt.group("query").strip()
+            query = _clean_search_query(m_yt.group("query"))
             site = (m_yt.group("site") or ("youtube" if "youtube" in low else "google")).lower()
             browser = (m_yt.group("browser1") or m_yt.group("browser2") or "").strip().lower()
             if query:
@@ -562,7 +658,7 @@ def try_route_fast_action(
                 )
         m_en_g = _EN_GOOGLE_SEARCH_RE.match(text)
         if m_en_g and _has(available_actions, BackendType.API, "search_web"):
-            query = m_en_g.group("query").strip()
+            query = _clean_search_query(m_en_g.group("query"))
             if query and not re.search(r"\b(file|folder|dir|disk|pc|computer|whatsapp)\b", low):
                 return FastActionPlan(
                     backend=BackendType.API,
@@ -613,25 +709,32 @@ def try_route_fast_action(
                 summary=f"Focused window matching {title!r}.",
             )
 
-    # 7) Simple installed app launch.
-    if _has(available_actions, BackendType.API, "open_app"):
-        m_app = _OPEN_APP_RE.match(text)
-        if m_app:
-            key = m_app.group("app").strip().lower()
-            canonical = _KNOWN_APP_NAMES.get(key)
-            if canonical:
-                risk = (
-                    RiskTier.IRREVERSIBLE
-                    if canonical in {"cmd", "powershell"}
-                    else RiskTier.REVERSIBLE
-                )
-                return FastActionPlan(
-                    backend=BackendType.API,
-                    action="open_app",
-                    params={"app": canonical},
-                    risk_tier=risk,
-                    thought=f"Launching installed app {canonical!r}.",
-                    summary=f"Opened {canonical}.",
-                )
+    # 7) Simple installed app launch or well-known website ("open youtube").
+    m_app = _OPEN_APP_RE.match(text)
+    if m_app:
+        key = m_app.group("app").strip().lower()
+        canonical = _KNOWN_APP_NAMES.get(key)
+        if canonical and _has(available_actions, BackendType.API, "open_app"):
+            risk = (
+                RiskTier.IRREVERSIBLE if canonical in {"cmd", "powershell"} else RiskTier.REVERSIBLE
+            )
+            return FastActionPlan(
+                backend=BackendType.API,
+                action="open_app",
+                params={"app": canonical},
+                risk_tier=risk,
+                thought=f"Launching installed app {canonical!r} and bringing it to front.",
+                summary=f"Opened {canonical}.",
+            )
+        site_url = _SITE_ALIASES.get(key)
+        if site_url and _has(available_actions, BackendType.API, "open_url"):
+            return FastActionPlan(
+                backend=BackendType.API,
+                action="open_url",
+                params={"url": site_url, "browser": "chrome"},
+                risk_tier=RiskTier.REVERSIBLE,
+                thought=f"Opening {site_url} in Chrome and bringing it to the front.",
+                summary=f"Opened {key.title()} in Chrome.",
+            )
 
     return None

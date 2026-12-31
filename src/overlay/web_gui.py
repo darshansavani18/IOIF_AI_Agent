@@ -23,6 +23,13 @@ from actions.vision_hid import SUPPORTED_VISION_ACTIONS, VisionHidBackend
 from ioif.agent_loop import LiveAgentLoop, StepRecord
 from ioif.errors import SandboxViolationError
 from ioif.models import BackendType, RiskTier, RunMode, SteeringKind
+from overlay.chat_history import (
+    DEFAULT_CHAT_HISTORY_DIR,
+    ChatHistoryStore,
+    make_chat_title,
+    new_session_id,
+    utc_now_iso,
+)
 from overlay.tts import (
     DEFAULT_TTS_PITCH,
     DEFAULT_TTS_RATE,
@@ -108,6 +115,7 @@ class GuiController:
         *,
         trace_dir: Path,
         env_path: Path = DEFAULT_ENV_PATH,
+        chat_history_dir: Path | None = None,
     ) -> None:
         self._env_path = env_path
         load_dotenv_file(self._env_path)
@@ -116,6 +124,12 @@ class GuiController:
         self._sandbox = SandboxGuard(self._sandbox_dir)
         self._trace_dir = trace_dir
         self._trace_dir.mkdir(parents=True, exist_ok=True)
+        history_path = (
+            chat_history_dir
+            if chat_history_dir is not None
+            else (self._trace_dir.parent / "chat_history")
+        )
+        self._history = ChatHistoryStore(history_path)
         self._capture = PilCaptureAdapter()
         self._broker = CapabilityBroker()
         self._profiler = LatencyProfiler()
@@ -129,6 +143,11 @@ class GuiController:
         self._tokens = 0
         self._wall_time_ms = 0.0
         self._conversation: list[dict[str, str]] = []
+        self._session_id = new_session_id()
+        self._session_title = ""
+        self._session_created_at = utc_now_iso()
+        self._last_provider = ""
+        self._last_model_id = ""
         self._steer_kind: str | None = None
         self._steer_note = ""
 
@@ -154,6 +173,9 @@ class GuiController:
                 "steps": list(self._steps),
                 "tokens": self._tokens,
                 "wall_time_ms": self._wall_time_ms,
+                "chat_id": self._session_id,
+                "chat_title": self._session_title or "New Chat",
+                "chat_count": len(self._history.list_sessions(limit=200)),
                 "providers": provider_key_status(),
                 "security": {
                     "active_capabilities": list(self._active_caps),
@@ -172,13 +194,84 @@ class GuiController:
         env_var = save_provider_key(provider, api_key, env_path=self._env_path)
         return {"ok": True, "env_var": env_var, "providers": provider_key_status()}
 
+    def _persist_current_chat_unlocked(self) -> None:
+        if not self._steps and not self._conversation:
+            return
+        self._history.save_session(
+            session_id=self._session_id,
+            title=self._session_title or "Untitled Chat",
+            created_at=self._session_created_at,
+            provider=self._last_provider,
+            model_id=self._last_model_id,
+            fsm_state=self._fsm_state,
+            tokens=self._tokens,
+            wall_time_ms=self._wall_time_ms,
+            conversation=self._conversation,
+            steps=self._steps,
+        )
+
+    def _reset_session_unlocked(self) -> None:
+        self._conversation.clear()
+        self._steps.clear()
+        self._tokens = 0
+        self._wall_time_ms = 0.0
+        self._fsm_state = "IDLE"
+        self._session_id = new_session_id()
+        self._session_title = ""
+        self._session_created_at = utc_now_iso()
+
     def clear_chat(self) -> None:
         with self._lock:
-            self._conversation.clear()
-            self._steps.clear()
-            self._tokens = 0
-            self._wall_time_ms = 0.0
-            self._fsm_state = "IDLE"
+            self._persist_current_chat_unlocked()
+            self._reset_session_unlocked()
+
+    def list_chats(self, *, query: str = "") -> dict[str, Any]:
+        with self._lock:
+            active_id = self._session_id
+        return {
+            "active_id": active_id,
+            "directory": str(self._history.directory),
+            "chats": self._history.list_sessions(query=query),
+        }
+
+    def get_chat(self, session_id: str) -> dict[str, Any] | None:
+        return self._history.load_session(session_id)
+
+    def load_chat(self, session_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            if self._running:
+                raise RuntimeError("Cannot switch chats while the agent is running.")
+            loaded = self._history.load_session(session_id)
+            if loaded is None:
+                return None
+            self._persist_current_chat_unlocked()
+            self._session_id = str(loaded["id"])
+            self._session_title = str(loaded.get("title") or "")
+            self._session_created_at = str(loaded.get("created_at") or utc_now_iso())
+            self._last_provider = str(loaded.get("provider") or "")
+            self._last_model_id = str(loaded.get("model_id") or "")
+            self._fsm_state = str(loaded.get("fsm_state") or "IDLE")
+            self._tokens = int(loaded.get("tokens") or 0)
+            self._wall_time_ms = float(loaded.get("wall_time_ms") or 0.0)
+            self._conversation = list(loaded.get("conversation") or [])
+            self._steps = list(loaded.get("steps") or [])
+            return loaded
+
+    def rename_chat(self, session_id: str, title: str) -> dict[str, Any] | None:
+        updated = self._history.rename_session(session_id, title)
+        if updated is not None:
+            with self._lock:
+                if self._session_id == updated["id"]:
+                    self._session_title = str(updated["title"])
+        return updated
+
+    def delete_chat(self, session_id: str) -> bool:
+        deleted = self._history.delete_session(session_id)
+        if deleted:
+            with self._lock:
+                if self._session_id == session_id:
+                    self._reset_session_unlocked()
+        return deleted
 
     def list_files(self) -> dict[str, Any]:
         files = [
@@ -250,6 +343,24 @@ class GuiController:
             self._fsm_state = "CHATTING" if chat_only else "EXECUTING"
             self._steer_kind = None
             self._steer_note = ""
+            if not self._session_title:
+                self._session_title = make_chat_title(instruction)
+            self._last_provider = str(cfg.get("provider", "")).strip().lower()
+            self._last_model_id = provider.model_id
+            self._steps.append(
+                {
+                    "step": len(self._steps) + 1,
+                    "status": "user",
+                    "thought": "",
+                    "ok": True,
+                    "output": {
+                        "text": instruction,
+                        "label": f"[{mode_str} | {provider.model_id}]",
+                    },
+                    "latency_ms": 0.0,
+                }
+            )
+            self._persist_current_chat_unlocked()
 
         thread = threading.Thread(
             target=self._worker,
@@ -483,6 +594,7 @@ class GuiController:
             with self._lock:
                 self._running = False
                 self._pending = None
+                self._persist_current_chat_unlocked()
 
     def _run_chat_only(
         self,
@@ -703,6 +815,21 @@ def make_server(
             if parsed.path == "/api/voice/vocab":
                 self._send_json(HTTPStatus.OK, controller.get_voice_vocab())
                 return
+            if parsed.path == "/api/chats":
+                q = urllib.parse.parse_qs(parsed.query).get("q", [""])[0]
+                self._send_json(HTTPStatus.OK, controller.list_chats(query=q))
+                return
+            if parsed.path == "/api/chats/get":
+                cid = urllib.parse.parse_qs(parsed.query).get("id", [""])[0]
+                try:
+                    item = controller.get_chat(cid)
+                    if item is None:
+                        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Chat not found"})
+                    else:
+                        self._send_json(HTTPStatus.OK, item)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
             if parsed.path == "/api/providers":
                 self._send_json(HTTPStatus.OK, {"providers": provider_key_status()})
                 return
@@ -813,6 +940,34 @@ def make_server(
                     controller.clear_chat()
                     self._send_json(HTTPStatus.OK, {"ok": True})
                     return
+                if parsed.path == "/api/chats/load":
+                    try:
+                        loaded = controller.load_chat(str(body.get("id", "")))
+                    except RuntimeError as exc:
+                        self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
+                        return
+                    if loaded is None:
+                        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Chat not found"})
+                    else:
+                        self._send_json(HTTPStatus.OK, {"ok": True, "chat": loaded})
+                    return
+                if parsed.path == "/api/chats/rename":
+                    updated = controller.rename_chat(
+                        str(body.get("id", "")),
+                        str(body.get("title", "")),
+                    )
+                    if updated is None:
+                        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Chat not found"})
+                    else:
+                        self._send_json(HTTPStatus.OK, {"ok": True, "chat": updated})
+                    return
+                if parsed.path == "/api/chats/delete":
+                    ok = controller.delete_chat(str(body.get("id", "")))
+                    self._send_json(
+                        HTTPStatus.OK if ok else HTTPStatus.NOT_FOUND,
+                        {"ok": ok},
+                    )
+                    return
                 if parsed.path == "/api/capture":
                     self._send_json(HTTPStatus.OK, controller.capture_now())
                     return
@@ -846,7 +1001,11 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
 
-    controller = GuiController(args.sandbox, trace_dir=args.trace_dir)
+    controller = GuiController(
+        args.sandbox,
+        trace_dir=args.trace_dir,
+        chat_history_dir=DEFAULT_CHAT_HISTORY_DIR,
+    )
     server = make_server(controller, host="127.0.0.1", port=args.port)
     print(f"IOIF-Desktop Live Agent running at http://127.0.0.1:{args.port}")
     print(f"Sandbox: {controller.sandbox.root}")

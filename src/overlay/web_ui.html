@@ -134,6 +134,44 @@
   .voice-bars.anim span:nth-child(2) { animation: waveBar 0.55s ease-in-out infinite 0.12s; }
   .voice-bars.anim span:nth-child(3) { animation: waveBar 0.55s ease-in-out infinite 0.24s; }
   .voice-bars.anim span:nth-child(4) { animation: waveBar 0.55s ease-in-out infinite 0.10s; }
+  .hist-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.58); z-index: 40;
+  }
+  .hist-backdrop.open { display: block; }
+  .hist-drawer {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 320px; max-width: 90vw;
+    background: var(--panel); border-right: 1px solid var(--border);
+    z-index: 50; display: flex; flex-direction: column;
+    transform: translateX(-100%); transition: transform 180ms ease;
+    box-shadow: 8px 0 30px rgba(0, 0, 0, 0.45);
+  }
+  .hist-drawer.open { transform: translateX(0); }
+  .hist-head {
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-weight: 700; font-size: 13.5px;
+  }
+  .hist-controls { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+  .hist-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .hist-item {
+    background: var(--card); border: 1px solid var(--border); border-radius: 9px;
+    padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+  }
+  .hist-item:hover { border-color: var(--accent); }
+  .hist-item.active { border-color: var(--ok); background: #0d2332; }
+  .hist-item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+  .hist-title { font-size: 12.5px; font-weight: 600; color: var(--text); word-break: break-word; line-height: 1.35; }
+  .hist-meta { font-size: 10.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .hist-actions { display: flex; gap: 3px; flex-shrink: 0; }
+  .hist-actions button {
+    padding: 2px 5px; font-size: 11px; border-radius: 5px; background: #0b1120;
+    border: 1px solid var(--border); color: var(--muted);
+  }
+  .hist-actions button:hover { color: var(--text); border-color: var(--accent); }
+  .hist-foot {
+    padding: 8px 12px; border-top: 1px solid var(--border);
+    font-size: 10.5px; color: var(--muted); word-break: break-all;
+  }
 </style>
 </head>
 <body>
@@ -167,6 +205,7 @@
       <option value="ioif">Agent (IOIF Strict)</option>
       <option value="standard">Agent (Standard)</option>
     </select>
+    <button class="chip" id="historyBtn" onclick="toggleHistory(true)" title="View, search, reopen, rename, or delete saved old chats">🕘 History <span id="histCount">0</span></button>
     <button class="chip" onclick="newChat()">New Chat</button>
     <label style="display:flex;align-items:center;gap:4px;color:#86efac;" title="Auto-approve safe reversible actions (file writes, opening apps/URLs, window focus). Deletes, shell commands &amp; close_app always ask approval.">
       <input type="checkbox" id="autoSafeChk" checked> Auto-approve Safe
@@ -265,6 +304,22 @@
     </div>
   </section>
 </main>
+
+<div id="histBackdrop" class="hist-backdrop" onclick="toggleHistory(false)"></div>
+<aside id="histDrawer" class="hist-drawer" aria-label="Chat History">
+  <div class="hist-head">
+    <span>🕘 Chat History</span>
+    <button class="chip" onclick="toggleHistory(false)" style="padding:3px 8px;">✕</button>
+  </div>
+  <div class="hist-controls">
+    <button class="primary" onclick="newChatFromHistory()" style="width:100%;">+ New Chat</button>
+    <input id="histSearch" placeholder="Search old chats..." oninput="refreshHistory()">
+  </div>
+  <div id="histList" class="hist-list">
+    <div style="font-size:12px;color:var(--muted);padding:6px;">No saved chats yet.</div>
+  </div>
+  <div id="histFoot" class="hist-foot">Stored locally in D:\IOIF\chat_history</div>
+</aside>
 
 <script>
 let seenSteps = 0;
@@ -921,13 +976,16 @@ async function sendTask() {
   if (!text) return;
   inp.value = "";
   const cfg = brainCfg();
-  addMsg("user", `[${esc(cfg.mode)} | ${esc(cfg.model_id)}] ${esc(text)}`);
   const res = await fetch("/api/run", {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({...cfg, instruction: text})
   });
   const data = await res.json();
-  if (!res.ok) addMsg("step", `<span class="badge b-err">ERROR</span> ${esc(data.error)}`);
+  if (!res.ok) {
+    addMsg("step", `<span class="badge b-err">ERROR</span> ${esc(data.error)}`);
+  } else {
+    poll();
+  }
 }
 
 async function sendRedirect() {
@@ -951,6 +1009,128 @@ function formatMd(text) {
   return s;
 }
 
+let activeChatId = "";
+let lastHistCount = -1;
+
+function fmtWhen(iso) {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  } catch (e) {
+    return iso;
+  }
+}
+
+function toggleHistory(open) {
+  document.getElementById("histBackdrop").classList.toggle("open", !!open);
+  document.getElementById("histDrawer").classList.toggle("open", !!open);
+  if (open) refreshHistory();
+}
+
+async function refreshHistory() {
+  try {
+    const q = (document.getElementById("histSearch").value || "").trim();
+    const res = await fetch("/api/chats" + (q ? ("?q=" + encodeURIComponent(q)) : ""));
+    if (!res.ok) return;
+    const data = await res.json();
+    activeChatId = data.active_id || activeChatId;
+    if (data.directory) {
+      document.getElementById("histFoot").textContent = "Stored locally in " + data.directory;
+    }
+    const list = data.chats || [];
+    document.getElementById("histCount").textContent = list.length;
+    const box = document.getElementById("histList");
+    if (!list.length) {
+      box.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:6px;">${q ? "No matching chats found." : "No saved chats yet. Start chatting and it auto-saves here!"}</div>`;
+      return;
+    }
+    box.innerHTML = list.map(c => {
+      const safeId = JSON.stringify(c.id).replace(/'/g, "&#39;");
+      const safeTitle = JSON.stringify(c.title).replace(/'/g, "&#39;");
+      const isActive = c.id === activeChatId;
+      const stCls = c.fsm_state === "VERIFIED" ? "b-ok" : ((c.fsm_state === "FAILED" || c.fsm_state === "ABORTED") ? "b-err" : "b-info");
+      return `<div class="hist-item ${isActive ? "active" : ""}" onclick='openSavedChat(${safeId})'>
+        <div class="hist-item-top">
+          <div class="hist-title">${esc(c.title)}</div>
+          <div class="hist-actions" onclick="event.stopPropagation()">
+            <button title="Rename chat" onclick='renameSavedChat(${safeId}, ${safeTitle})'>✎</button>
+            <button title="Delete chat" onclick='deleteSavedChat(${safeId}, ${safeTitle})'>🗑</button>
+          </div>
+        </div>
+        <div class="hist-meta">
+          <span class="badge ${stCls}" style="padding:0 5px;font-size:9.5px;">${esc(c.fsm_state)}</span>
+          <span>${c.message_count || 0} msg</span>
+          <span>• ${esc(fmtWhen(c.updated_at))}</span>
+        </div>
+      </div>`;
+    }).join("");
+  } catch (e) {}
+}
+
+async function openSavedChat(id) {
+  stopSpeaking();
+  const res = await fetch("/api/chats/load", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({id})
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    addMsg("step", `<span class="badge b-err">HISTORY</span> ${esc(data.error)}`);
+    return;
+  }
+  const chat = data.chat || {};
+  activeChatId = chat.id || id;
+  const chatEl = document.getElementById("chat");
+  chatEl.innerHTML = "";
+  document.getElementById("interactionBar").innerHTML = "";
+  lastPromptKey = "";
+  lastShot = "";
+  const steps = chat.steps || [];
+  seenSteps = steps.length;
+  for (const s of steps) {
+    renderStepRecord(s, false);
+  }
+  if (!steps.length) {
+    chatEl.innerHTML = `<div class="msg agent">Opened empty saved chat.</div>`;
+  }
+  toggleHistory(false);
+  poll();
+}
+
+async function renameSavedChat(id, oldTitle) {
+  const next = prompt("Rename chat:", oldTitle || "");
+  if (!next || !next.trim()) return;
+  const res = await fetch("/api/chats/rename", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({id, title: next.trim()})
+  });
+  if (res.ok) refreshHistory();
+}
+
+async function deleteSavedChat(id, title) {
+  if (!confirm(`Delete saved chat "${title}" permanently?`)) return;
+  const res = await fetch("/api/chats/delete", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({id})
+  });
+  if (!res.ok) return;
+  if (id === activeChatId) {
+    seenSteps = 0;
+    lastShot = "";
+    lastPromptKey = "";
+    document.getElementById("interactionBar").innerHTML = "";
+    document.getElementById("chat").innerHTML = `<div class="msg agent"><strong>Chat deleted.</strong> Ready for a new conversation!</div>`;
+  }
+  refreshHistory();
+  poll();
+}
+
+async function newChatFromHistory() {
+  await newChat();
+  toggleHistory(false);
+}
+
 async function newChat() {
   await fetch("/api/clear", {method: "POST"});
   seenSteps = 0;
@@ -958,6 +1138,7 @@ async function newChat() {
   lastPromptKey = "";
   document.getElementById("interactionBar").innerHTML = "";
   document.getElementById("chat").innerHTML = `<div class="msg agent"><strong>New conversation started.</strong> Ask any question like an LLM (code, writing, math, Gujarati/English) or give a real task to execute with IOIF safety!</div>`;
+  refreshHistory();
 }
 
 async function killSwitch() {
@@ -1060,6 +1241,43 @@ function renderPrompt(prompt) {
   }
 }
 
+function renderStepRecord(s, allowSpeak) {
+  let spokenCandidate = "";
+  if (s.status === "user" && s.output && s.output.text) {
+    const lbl = s.output.label ? `${esc(s.output.label)} ` : "";
+    addMsg("user", `${lbl}${esc(s.output.text)}`);
+    return;
+  }
+  const isChat = s.status === "chat";
+  if (isChat && s.output && s.output.final_answer) {
+    spokenCandidate = String(s.output.final_answer);
+    const safeSpeak = JSON.stringify(spokenCandidate).replace(/'/g, "&#39;");
+    addMsg("agent", `<div style="margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;"><span><span class="badge b-info">LLM</span> <span style="color:var(--muted);font-size:11px;">${s.latency_ms} ms</span></span><button class="chip" style="padding:2px 6px;font-size:10.5px;" onclick='speakReply(${safeSpeak}, true)' title="Play reply aloud">🔊</button></div>${formatMd(s.output.final_answer)}`);
+  } else {
+    const cls = s.ok === true ? "b-ok" : (s.ok === false ? "b-err" : "b-info");
+    let body = `<span class="badge ${cls}">Step ${s.step} • ${esc(s.status)}</span> `;
+    if (s.action) body += `<code>${esc(s.backend || "")}:${esc(s.action)}</code> `;
+    body += `<span style="color:var(--muted)">(${s.latency_ms} ms)</span>`;
+    if (s.thought) body += `<div style="margin-top:4px;">${esc(s.thought)}</div>`;
+    if (s.error) body += `<div style="color:#fca5a5;margin-top:3px;">${esc(s.error)}</div>`;
+    if (s.output && s.output.final_answer) {
+      spokenCandidate = String(s.output.final_answer);
+      const safeSpeak = JSON.stringify(spokenCandidate).replace(/'/g, "&#39;");
+      body += `<div style="color:#86efac;margin-top:5px;"><strong>Answer:</strong> ${formatMd(s.output.final_answer)} <button class="chip" style="padding:1px 5px;font-size:10px;margin-left:4px;" onclick='speakReply(${safeSpeak}, true)' title="Play answer aloud">🔊</button></div>`;
+    } else if (s.status === "fail" && s.error) {
+      spokenCandidate = String(s.error);
+    }
+    addMsg("step", body);
+  }
+  if (allowSpeak && spokenCandidate) {
+    speakReply(spokenCandidate);
+  }
+  if (s.screenshot_rel_path && s.screenshot_rel_path !== lastShot) {
+    lastShot = s.screenshot_rel_path;
+    showShot(s.screenshot_rel_path);
+  }
+}
+
 async function poll() {
   try {
     const res = await fetch("/api/state");
@@ -1074,6 +1292,14 @@ async function poll() {
     document.getElementById("stSteps").textContent = st.steps.length;
     document.getElementById("stTok").textContent = st.tokens;
     document.getElementById("stMs").textContent = st.wall_time_ms;
+    if (st.chat_id) activeChatId = st.chat_id;
+    if (typeof st.chat_count === "number" && st.chat_count !== lastHistCount) {
+      lastHistCount = st.chat_count;
+      document.getElementById("histCount").textContent = st.chat_count;
+      if (document.getElementById("histDrawer").classList.contains("open")) {
+        refreshHistory();
+      }
+    }
     if (st.providers) {
       providerReady = st.providers;
       updateKeyUi();
@@ -1086,35 +1312,7 @@ async function poll() {
 
     while (seenSteps < st.steps.length) {
       const s = st.steps[seenSteps++];
-      const isChat = s.status === "chat";
-      let spokenCandidate = "";
-      if (isChat && s.output && s.output.final_answer) {
-        spokenCandidate = String(s.output.final_answer);
-        const safeSpeak = JSON.stringify(spokenCandidate);
-        addMsg("agent", `<div style="margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;"><span><span class="badge b-info">LLM</span> <span style="color:var(--muted);font-size:11px;">${s.latency_ms} ms</span></span><button class="chip" style="padding:2px 6px;font-size:10.5px;" onclick='speakReply(${safeSpeak}, true)' title="Play reply aloud">🔊</button></div>${formatMd(s.output.final_answer)}`);
-      } else {
-        const cls = s.ok === true ? "b-ok" : (s.ok === false ? "b-err" : "b-info");
-        let body = `<span class="badge ${cls}">Step ${s.step} • ${esc(s.status)}</span> `;
-        if (s.action) body += `<code>${esc(s.backend || "")}:${esc(s.action)}</code> `;
-        body += `<span style="color:var(--muted)">(${s.latency_ms} ms)</span>`;
-        if (s.thought) body += `<div style="margin-top:4px;">${esc(s.thought)}</div>`;
-        if (s.error) body += `<div style="color:#fca5a5;margin-top:3px;">${esc(s.error)}</div>`;
-        if (s.output && s.output.final_answer) {
-          spokenCandidate = String(s.output.final_answer);
-          const safeSpeak = JSON.stringify(spokenCandidate);
-          body += `<div style="color:#86efac;margin-top:5px;"><strong>Answer:</strong> ${formatMd(s.output.final_answer)} <button class="chip" style="padding:1px 5px;font-size:10px;margin-left:4px;" onclick='speakReply(${safeSpeak}, true)' title="Play answer aloud">🔊</button></div>`;
-        } else if (s.status === "fail" && s.error) {
-          spokenCandidate = String(s.error);
-        }
-        addMsg("step", body);
-      }
-      if (initialPollDone && spokenCandidate) {
-        speakReply(spokenCandidate);
-      }
-      if (s.screenshot_rel_path && s.screenshot_rel_path !== lastShot) {
-        lastShot = s.screenshot_rel_path;
-        showShot(s.screenshot_rel_path);
-      }
+      renderStepRecord(s, initialPollDone);
       refreshFiles();
     }
     initialPollDone = true;
@@ -1123,6 +1321,7 @@ async function poll() {
 
 restoreVoiceLang();
 loadVoiceVocabClient();
+refreshHistory();
 refreshFiles();
 updateKeyUi();
 setInterval(poll, 500);

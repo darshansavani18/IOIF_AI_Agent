@@ -23,6 +23,7 @@ voice_vocab.json
 .ruff_cache/
 
 runs/
+chat_history/
 *.jsonl
 *.mp4
 *.log

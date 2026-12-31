@@ -575,5 +575,76 @@ def test_search_web_mojibake_guard_and_multilingual_search() -> None:
     assert en_the_odoo is not None and en_the_odoo.action == "search_web"
     assert en_the_odoo.params["query"] == "odoo.com"
 
+    # Direct well-known website fast-path ("Open the YouTube.").
+    yt_site = try_route_fast_action("Open the YouTube.", acts)
+    assert yt_site is not None and yt_site.action == "open_url"
+    assert yt_site.params == {"url": "https://www.youtube.com", "browser": "chrome"}
+
+    # Trailing punctuation from voice STT MUST NEVER leak "on YouTube." into the query!
+    tmkoc = try_route_fast_action("Search TMKOC on YouTube.", acts)
+    assert tmkoc is not None and tmkoc.action == "open_url"
+    assert tmkoc.params["url"] == "https://www.youtube.com/results?search_query=TMKOC"
+    assert "on+youtube" not in tmkoc.params["url"].lower()
+
+    tmkoc_chrome = try_route_fast_action("Search for TMKOC on YouTube in Chrome.", acts)
+    assert tmkoc_chrome is not None
+    assert tmkoc_chrome.params["url"] == "https://www.youtube.com/results?search_query=TMKOC"
+    assert tmkoc_chrome.params["browser"] == "chrome"
+
+    wa_dot = try_route_fast_action("Send hi to Dharm on WhatsApp.", acts)
+    assert wa_dot is not None and wa_dot.action == "send_whatsapp_message"
+    assert wa_dot.params == {"contact": "Dharm", "message": "hi", "send": True}
+
+    # Universal multi-site search: Wikipedia, GitHub, Reddit, unknown domain site: fallback.
+    wiki = try_route_fast_action("Open Wikipedia on Chrome and search Doctor Doom.", acts)
+    assert wiki is not None and wiki.action == "search_web"
+    assert wiki.params == {"query": "Doctor Doom", "site": "wikipedia", "browser": "chrome"}
+
+    wiki2 = try_route_fast_action("Search Doctor Doom on Wikipedia.", acts)
+    assert wiki2 is not None and wiki2.action == "search_web"
+    assert wiki2.params == {"query": "Doctor Doom", "site": "wikipedia", "browser": "chrome"}
+
+    gh = try_route_fast_action("Go to GitHub in Edge and search fastapi", acts)
+    assert gh is not None and gh.action == "search_web"
+    assert gh.params == {"query": "fastapi", "site": "github", "browser": "edge"}
+
+    wiki_res = search_web("Doctor Doom", site="wikipedia", browser="chrome", opener=fake_opener)
+    assert wiki_res["url"] == "https://en.wikipedia.org/w/index.php?search=Doctor+Doom"
+    assert wiki_res["site"] == "wikipedia"
+
+    dom_res = search_web("pricing", site="odoo.com", browser="chrome", opener=fake_opener)
+    assert dom_res["url"] == "https://www.google.com/search?q=site%3Aodoo.com+pricing"
+
+    # Auto-focus helper prefers the target site/browser window over IOIF-Desktop.
+    import actions.apps as apps_mod
+
+    hints = apps_mod._url_focus_hints("https://www.youtube.com", "chrome")
+    assert hints[0] == "youtube" and "google chrome" in hints
+    focused_calls: list[tuple[str, int | None]] = []
+    with (
+        patch.object(
+            apps_mod,
+            "list_running_apps",
+            return_value={
+                "windows": [
+                    {"hwnd": 1, "pid": 10, "title": "IOIF-Desktop - Google Chrome"},
+                    {"hwnd": 2, "pid": 20, "title": "YouTube - Google Chrome"},
+                ],
+                "count": 2,
+            },
+        ),
+        patch.object(
+            apps_mod,
+            "focus_window",
+            side_effect=lambda title, hwnd=None: (
+                focused_calls.append((title, hwnd)),
+                {"focused": True, "title": title, "hwnd": hwnd},
+            )[1],
+        ),
+    ):
+        hit = apps_mod._focus_opened_window(hints, timeout_s=0.0, sleep_fn=lambda _s: None)
+    assert hit is not None and hit["hwnd"] == 2
+    assert focused_calls == [("YouTube - Google Chrome", 2)]
+
     # Unseen Gujarati phrase falls through to LLM (which uses safe api:search_web).
     assert try_route_fast_action("ભારતના વડાપ્રધાન સર્ચ કરો", acts) is None

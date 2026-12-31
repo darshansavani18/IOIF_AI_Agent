@@ -142,6 +142,39 @@ def test_live_web_gui_flow_and_security(tmp_path: Path, monkeypatch: pytest.Monk
 
             assert final_state["fsm_state"] == "VERIFIED"
             assert (tmp_path / "gui_box" / "report.md").read_text(encoding="utf-8") == "# Live"
+
+            # Persistent chat history: auto-saved, searchable, renameable, reloadable, deletable.
+            cid = str(final_state["chat_id"])
+            assert int(str(final_state["chat_count"])) == 1
+            code, listed = _req(f"{base}/api/chats?q=report")
+            assert code == 200 and len(listed["chats"]) == 1  # type: ignore[arg-type]
+            assert listed["chats"][0]["id"] == cid  # type: ignore[index]
+
+            assert len(_req(f"{base}/api/chats?q=zzzz_none")[1]["chats"]) == 0  # type: ignore[arg-type]
+            assert _req(f"{base}/api/chats/get?id=../evil")[0] == 400
+
+            # New Chat archives the completed chat and starts a clean session.
+            assert _req(f"{base}/api/clear", method="POST", data={})[0] == 200
+            _, after_clear = _req(f"{base}/api/state")
+            assert after_clear["chat_id"] != cid and after_clear["steps"] == []
+
+            # Rename and reload the old chat.
+            code, ren = _req(
+                f"{base}/api/chats/rename",
+                method="POST",
+                data={"id": cid, "title": "My Report Chat"},
+            )
+            assert code == 200 and ren["chat"]["title"] == "My Report Chat"  # type: ignore[index]
+
+            code, loaded = _req(f"{base}/api/chats/load", method="POST", data={"id": cid})
+            assert code == 200 and loaded["chat"]["title"] == "My Report Chat"  # type: ignore[index]
+            _, restored = _req(f"{base}/api/state")
+            assert restored["chat_id"] == cid and restored["fsm_state"] == "VERIFIED"
+            assert any(s.get("status") == "user" for s in restored["steps"])  # type: ignore[union-attr]
+
+            # Delete removes it permanently and resets active empty view.
+            assert _req(f"{base}/api/chats/delete", method="POST", data={"id": cid})[0] == 200
+            assert len(_req(f"{base}/api/chats")[1]["chats"]) == 0  # type: ignore[arg-type]
     finally:
         server.shutdown()
         server.server_close()
