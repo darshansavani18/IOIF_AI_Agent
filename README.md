@@ -39,7 +39,8 @@ Layer 5  Safety & Replay Engine     (Phase 1 & 5: Windows Sandbox/VM + Shadow Un
 - [x] Phase 3 — `src/ioif/semantic_verifier.py` (Tier-2 rubric verifier + `TwoTierVerifier`), `src/router/anchor_cache.py` (Dual-Speed UIA anchor cache), and `src/ioif/steering.py` (`apply_redirect` mid-flight DAG repatching)
 - [x] Phase 4 — `src/overlay/` (`hud_state.py`, `voice.py`, `hotkey.py`, `pyside_hud.py`, `web_gui.py`, `web_ui.html`) — Interactive localhost Browser Control Center GUI, UI-agnostic HUD snapshot + highlight box, streaming voice barge-in steering, global kill-switch (`Ctrl+Shift+Esc`), and lazy PySide6 overlay
 - [x] Phase 5 — `src/safety/capabilities.py` (HMAC-SHA256 `CapabilityBroker` & least-privilege tokens), `src/safety/injection_guard.py` (prompt-injection scanner, Unicode smuggling stripper & untrusted-data quarantine), and `src/router/profiler.py` (`LatencyProfiler` per-backend p50/p95/fast-path metrics)
-- [ ] Next: Phase 6–7 — Benchmark harness (`Standard vs IOIF`, `Vision vs Hybrid`), human study, GitHub release & arXiv paper
+- [x] Phase 6 — `src/benchmarks/` (`tasks.py`, `fixtures.py`, `stats.py`, `harness.py`, `report.py`, `cli.py`) + `benchmarks/` (`README.md`, `human_study_template.csv`, `results/`) + `docs/PHASE6_HUMAN_STUDY_PROTOCOL.md` — 20-task OSWorld/WindowsWorld-style suite, `Standard vs IOIF` (Invariant `I5` parity), `Vision vs Hybrid`, safety/prompt-injection stress test, Wilson/bootstrap CIs, exact McNemar test, Markdown/LaTeX/CSV/JSON exports (`ioif-bench`)
+- [ ] Next: Phase 7 — Live frontier-LLM runs, human study execution, public GitHub release & arXiv paper
 
 ---
 

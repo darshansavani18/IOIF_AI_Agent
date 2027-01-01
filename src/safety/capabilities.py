@@ -88,6 +88,7 @@ ACTION_CAPABILITIES: Final[dict[str, frozenset[Capability]]] = {
     "play_youtube_video": frozenset({Capability.BROWSER_NAVIGATE}),
     "list_running_apps": frozenset({Capability.APP_LAUNCH}),
     "focus_window": frozenset({Capability.APP_LAUNCH}),
+    "run_vscode_file": frozenset({Capability.APP_LAUNCH}),
     "close_app": frozenset({Capability.APP_CLOSE}),
     "send_whatsapp_message": frozenset({Capability.MESSAGING_SEND, Capability.HID_INPUT}),
     "send_whatsapp_file": frozenset(

@@ -23,6 +23,7 @@ APP_ACTIONS: Final[frozenset[str]] = frozenset(
         "list_running_apps",
         "focus_window",
         "close_app",
+        "run_vscode_file",
     }
 )
 
@@ -506,12 +507,60 @@ _SITE_SEARCH_TEMPLATES: Final[dict[str, tuple[str, str]]] = {
 }
 
 
+def navigate_url_in_same_tab(
+    url: str,
+    *,
+    browser: str | None = None,
+    hid: Any | None = None,
+    sleep_fn: Any = time.sleep,
+    focus_fn: Any | None = None,
+    text_clipboard_fn: Any | None = None,
+) -> dict[str, Any] | None:
+    """Navigate an existing browser tab via Ctrl+L -> Ctrl+V (exact UTF-8 URL) -> Enter."""
+    if hid is None:
+        return None
+    hints = _url_focus_hints(url, browser)
+    if focus_fn is not None:
+        focused = focus_fn(hints)
+    elif os.name == "nt":
+        # Prefer the browser window itself so we reuse the active tab regardless of current site.
+        browser_hints = [
+            h
+            for h in hints
+            if h in {"google chrome", "chrome", "microsoft edge", "edge", "firefox", "brave"}
+        ]
+        focused = _focus_opened_window(browser_hints or hints, timeout_s=0.9, sleep_fn=sleep_fn)
+    else:
+        focused = None
+    if not focused:
+        return None
+    clip_fn = text_clipboard_fn or copy_text_to_clipboard
+    sleep_fn(0.18)
+    hid.press_hotkey(("ctrl", "l"))
+    sleep_fn(0.12)
+    clip_fn(url)
+    sleep_fn(0.06)
+    hid.press_hotkey(("ctrl", "v"))
+    sleep_fn(0.10)
+    hid.press_hotkey(("enter",))
+    return {
+        "url": url,
+        "browser": browser or "default",
+        "window": focused.get("title", "") if isinstance(focused, dict) else str(focused),
+        "same_tab": True,
+        "navigation": "ctrl+l_paste",
+    }
+
+
 def search_web(
     query: str,
     *,
     site: str = "google",
     browser: str | None = None,
+    same_tab: bool = False,
+    hid: Any | None = None,
     opener: Any = open_url,
+    same_tab_fn: Any | None = None,
 ) -> dict[str, Any]:
     """Search Google, YouTube, Wikipedia, GitHub, Reddit, Amazon, etc. with exact UTF-8."""
     clean_q = query.strip().rstrip(".!?।").strip()
@@ -531,6 +580,24 @@ def search_web(
     else:
         canonical_site = "google"
         url = f"https://www.google.com/search?q={encoded}"
+
+    reused_tab = False
+    nav_res: dict[str, Any] | None = None
+    if same_tab and (hid is not None or same_tab_fn is not None):
+        fn = same_tab_fn or navigate_url_in_same_tab
+        nav_res = fn(url, browser=browser, hid=hid)
+        reused_tab = nav_res is not None
+
+    if nav_res is not None:
+        return {
+            "query": clean_q,
+            "site": canonical_site,
+            "url": url,
+            "browser": nav_res.get("browser", browser or "default"),
+            "same_tab": True,
+            "opened": True,
+        }
+
     open_res = opener(url, browser=browser)
     return {
         "query": clean_q,
@@ -539,6 +606,7 @@ def search_web(
         "browser": open_res.get("browser", browser or "default")
         if isinstance(open_res, dict)
         else (browser or "default"),
+        "same_tab": reused_tab,
         "opened": True,
     }
 
@@ -698,6 +766,12 @@ def focus_window(title: str, *, hwnd: int | None = None) -> dict[str, Any]:
         if not needle:
             raise ValueError("Missing or empty parameter: 'title'")
         wins = list_running_apps(limit=150)["windows"]
+        # Never accidentally match the IOIF-Desktop Control Center browser tab itself
+        # unless the caller explicitly asks for it.
+        if "ioif-desktop" not in needle:
+            non_hud = [w for w in wins if "ioif-desktop" not in w["title"].lower()]
+            if non_hud:
+                wins = non_hud
         exact = [w for w in wins if w["title"].strip().lower() == needle]
         partial = [w for w in wins if needle in w["title"].lower()]
         matches = exact or partial
@@ -708,36 +782,140 @@ def focus_window(title: str, *, hwnd: int | None = None) -> dict[str, Any]:
     target_hwnd = int(target["hwnd"])
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
-    fg_hwnd = int(user32.GetForegroundWindow())
-    fg_tid = int(user32.GetWindowThreadProcessId(fg_hwnd, None)) if fg_hwnd else 0
-    cur_tid = int(kernel32.GetCurrentThreadId())
-    attached = False
-    try:
-        if fg_tid and fg_tid != cur_tid:
-            attached = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
-        sw_restore = 9
-        sw_show = 5
-        hwnd_topmost = -1
-        hwnd_notopmost = -2
-        swp_flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
-        user32.ShowWindow(target_hwnd, sw_restore if user32.IsIconic(target_hwnd) else sw_show)
-        # Brief topmost pulse reliably beats Windows 11 foreground lock without staying pinned.
-        user32.SetWindowPos(target_hwnd, hwnd_topmost, 0, 0, 0, 0, swp_flags)
-        user32.SetWindowPos(target_hwnd, hwnd_notopmost, 0, 0, 0, 0, swp_flags)
-        user32.BringWindowToTop(target_hwnd)
-        user32.SetForegroundWindow(target_hwnd)
-    finally:
-        if attached:
-            user32.AttachThreadInput(cur_tid, fg_tid, False)
+    sw_restore = 9
+    sw_show = 5
+    hwnd_topmost = -1
+    hwnd_notopmost = -2
+    swp_flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+    vk_menu = 0x12
+    keyeventf_keyup = 0x0002
 
-    is_fg = int(user32.GetForegroundWindow()) == target_hwnd
+    is_fg = False
+    for attempt in range(2):
+        fg_hwnd = int(user32.GetForegroundWindow())
+        fg_tid = int(user32.GetWindowThreadProcessId(fg_hwnd, None)) if fg_hwnd else 0
+        cur_tid = int(kernel32.GetCurrentThreadId())
+        attached = False
+        try:
+            if fg_tid and fg_tid != cur_tid:
+                attached = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+            user32.ShowWindow(target_hwnd, sw_restore if user32.IsIconic(target_hwnd) else sw_show)
+            if attempt > 0:
+                # Harmless Alt tap unlocks Windows 11 SetForegroundWindow restriction.
+                user32.keybd_event(vk_menu, 0, 0, 0)
+                user32.keybd_event(vk_menu, 0, keyeventf_keyup, 0)
+            user32.SetWindowPos(target_hwnd, hwnd_topmost, 0, 0, 0, 0, swp_flags)
+            user32.SetWindowPos(target_hwnd, hwnd_notopmost, 0, 0, 0, 0, swp_flags)
+            user32.BringWindowToTop(target_hwnd)
+            user32.SetForegroundWindow(target_hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(cur_tid, fg_tid, False)
+        is_fg = int(user32.GetForegroundWindow()) == target_hwnd
+        if is_fg:
+            break
+        time.sleep(0.08)
+
     return {
-        "focused": True,
+        "focused": is_fg,
         "is_foreground": is_fg,
         "hwnd": target_hwnd,
         "pid": target["pid"],
         "title": target["title"],
     }
+
+
+def _invoke_vscode_run_button_uia(hwnd: int) -> dict[str, Any] | None:
+    """Invoke VS Code's native 'Run Python File' (or 'Run Code') button via UI Automation."""
+    if os.name != "nt" or hwnd <= 0:
+        return None
+    ps_script = (
+        "Add-Type -AssemblyName UIAutomationClient; "
+        f"$el = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]{int(hwnd)}); "
+        "if (-not $el) { exit 2 }; "
+        "$targets = @('Run Python File', 'Run Code', 'Run C/C++ File', 'Run Java'); "
+        "foreach ($nm in $targets) { "
+        "$c = New-Object System.Windows.Automation.PropertyCondition("
+        "[System.Windows.Automation.AutomationElement]::NameProperty, $nm); "
+        "$btn = $el.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c); "
+        "if ($btn) { "
+        "$pat = $null; "
+        "if ($btn.TryGetCurrentPattern("
+        "[System.Windows.Automation.InvokePattern]::Pattern, [ref]$pat)) { "
+        "$pat.Invoke(); "
+        "Write-Output ('INVOKED|' + $nm + '|' + $btn.Current.BoundingRectangle.ToString()); "
+        "exit 0 } } }; "
+        "Write-Output 'NOT_FOUND'; exit 1"
+    )
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+        capture_output=True,
+        text=True,
+        timeout=12.0,
+        creationflags=creationflags,
+        check=False,
+    )
+    out = (proc.stdout or "").strip()
+    if proc.returncode == 0 and out.startswith("INVOKED|"):
+        parts = out.split("|")
+        return {
+            "button": parts[1] if len(parts) > 1 else "Run Python File",
+            "rect": parts[2] if len(parts) > 2 else "",
+            "method": "uia_button_invoke",
+        }
+    return None
+
+
+def run_vscode_file(
+    *,
+    prefer_button: bool = True,
+    hid: Any | None = None,
+    sleep_fn: Any = time.sleep,
+    focus_fn: Any | None = None,
+    uia_invoke_fn: Any | None = None,
+) -> dict[str, Any]:
+    """Run the active file in VS Code by invoking its native 'Run Python File' button (UIA)."""
+    if focus_fn is not None:
+        foc = focus_fn("Visual Studio Code")
+    else:
+        foc = focus_window("Visual Studio Code")
+
+    hwnd = int(foc.get("hwnd", 0)) if isinstance(foc, dict) else 0
+    win_title = str(foc.get("title", "Visual Studio Code")) if isinstance(foc, dict) else ""
+    is_fg = bool(foc.get("is_foreground", False)) if isinstance(foc, dict) else False
+    sleep_fn(0.15)
+
+    if prefer_button:
+        invoker = uia_invoke_fn or _invoke_vscode_run_button_uia
+        hit = invoker(hwnd)
+        if hit is not None:
+            return {
+                "ran": True,
+                "method": str(hit.get("method", "uia_button_invoke")),
+                "button": str(hit.get("button", "Run Python File")),
+                "rect": str(hit.get("rect", "")),
+                "window": win_title,
+                "hwnd": hwnd,
+                "is_foreground": is_fg,
+            }
+
+    if hid is not None and is_fg:
+        hid.press_hotkey(("ctrl", "1"))
+        sleep_fn(0.18)
+        hid.press_hotkey(("ctrl", "f5"))
+        return {
+            "ran": True,
+            "method": "shortcut_ctrl_f5",
+            "window": win_title,
+            "hwnd": hwnd,
+            "is_foreground": is_fg,
+        }
+
+    raise RuntimeError(
+        "Could not invoke VS Code's 'Run Python File' button and cannot safely send Ctrl+F5 "
+        f"(is_foreground={is_fg}, hid_enabled={hid is not None})."
+    )
 
 
 def close_app(name_or_pid: str | int, *, force: bool = False) -> dict[str, Any]:

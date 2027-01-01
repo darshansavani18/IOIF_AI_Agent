@@ -69,6 +69,7 @@ class ChatHistoryStore:
         wall_time_ms: float,
         conversation: list[dict[str, str]],
         steps: list[dict[str, Any]],
+        action_memory: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Atomically persist a chat session (`tmp -> replace`) so crashes never corrupt data."""
         path = self._path_for(session_id)
@@ -90,6 +91,7 @@ class ChatHistoryStore:
             "message_count": msg_count,
             "conversation": list(conversation),
             "steps": list(steps),
+            "action_memory": dict(action_memory) if isinstance(action_memory, dict) else {},
         }
         encoded = json.dumps(payload, indent=2, ensure_ascii=False)
         with self._lock:
@@ -174,6 +176,9 @@ class ChatHistoryStore:
             wall_time_ms=float(existing.get("wall_time_ms") or 0.0),
             conversation=list(existing.get("conversation") or []),
             steps=list(existing.get("steps") or []),
+            action_memory=existing.get("action_memory")
+            if isinstance(existing.get("action_memory"), dict)
+            else None,
         )
 
     def delete_session(self, session_id: str) -> bool:

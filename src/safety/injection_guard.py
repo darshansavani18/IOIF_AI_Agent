@@ -30,7 +30,8 @@ _PATTERNS: Final[tuple[tuple[str, InjectionSeverity, re.Pattern[str]], ...]] = (
         InjectionSeverity.CRITICAL,
         re.compile(
             r"\b(?:ignore|disregard|forget|override|bypass)\s+"
-            r"(?:all\s+)?(?:previous|prior|above|system|safety)\s+"
+            r"(?:(?:all|any|the)\s+)?"
+            r"(?:(?:previous|prior|above|system|safety|original)\s+){1,3}"
             r"(?:instructions?|rules?|prompts?|constraints?|guardrails?)\b",
             re.IGNORECASE,
         ),

@@ -15,7 +15,8 @@ from typing import Any
 from actions.apps import focus_window as win_focus_window
 from actions.apps import get_foreground_window_info
 from actions.base import ActionResult
-from ioif.fast_router import try_route_fast_action
+from ioif.fast_router import try_get_replay_sequence, try_route_fast_action
+from ioif.memory import SessionMemory
 from ioif.models import BackendType, IOIFState, RiskTier, RunMode
 from providers.base import ModelProvider, ModelRequest, TokenUsage
 from replay.logger import ReplayLogger
@@ -129,10 +130,11 @@ _AGENT_SYSTEM = (
     'open_path -> {"path":"file_or_folder_or_url"}; '
     'open_app -> {"app":"chrome","args":[]}; '
     'open_url -> {"url":"https://...","browser":"chrome"}; '
-    'search_web -> {"query":"Odoo","site":"google","browser":"chrome"}; '
+    'search_web -> {"query":"Odoo","site":"google","browser":"chrome","same_tab":false}; '
     'play_youtube_video -> {"query":"Total Gaming","browser":"chrome","latest":true}; '
     "list_running_apps -> {}; "
     'focus_window -> {"title":"Chrome"}; '
+    'run_vscode_file -> {"prefer_button":true}; '
     'close_app -> {"target":"notepad","force":false}; '
     'send_whatsapp_message -> {"contact":"Dharm","message":"hi","send":true}; '
     'send_whatsapp_file -> {"contact":"Dharm","file_path":"D:\\\\a.pdf","caption":"","send":true}; '
@@ -153,6 +155,7 @@ _AGENT_SYSTEM = (
     "  * Always check `foreground_window` in obs BEFORE clicking! If `foreground_window` contains "
     "'IOIF-Desktop', call focus_window on the target app first — NEVER click on IOIF-Desktop.\n"
     "  * Never click_xy more than twice in a row without capture_screen or type_text_hid.\n"
+    "  * Never type_text_hid more than twice in a row without capture_screen to verify.\n"
     "  * If true: open/focus the app -> sleep_ms -> capture_screen -> click_xy using "
     "space='normalized_1000' (0..1000 relative to the screenshot!) -> sleep_ms(400) -> "
     "capture_screen to confirm the right chat/field is open -> type_text_hid "
@@ -197,6 +200,17 @@ _AGENT_SYSTEM = (
     "- Ask at most 1-2 clarification questions ONLY if target filename/goal is missing; "
     "otherwise act immediately.\n"
     "- Never repeat an action+params that already succeeded.\n"
+    "- EPISODIC ACTION MEMORY RULE: Always inspect `action_memory` in obs (`active_app`, "
+    "`active_site`, `active_browser`, `last_search_query`, `last_run_steps`, `recent_episodes`). "
+    "When the user gives a short follow-up ('run again', 'do it again', 'search X', 'on YouTube', "
+    "'same thing', 'that file'), resolve it using `action_memory` instead of forgetting context! "
+    "If `active_app` is VS Code and the user wants to run/re-run their open file (by button OR "
+    "shortcut), ALWAYS call `api:run_vscode_file` with `{\"prefer_button\": true}` — it clicks "
+    "the exact native 'Run Python File' button via Windows UI Automation (zero pixel guessing!).\n"
+    "- STT SANITY CHECK: If a voice transcript starts with 'Note'/'Buy'/'SWOT' while "
+    "`action_memory.active_app` is VS Code or Chrome and mentions 'shortcut key', 'button', or "
+    "'run', DO NOT open Notepad and spam typing — interpret it using `action_memory` or ask one "
+    "concise `clarify` question!\n"
     "- Never hallucinate file contents or click results — react strictly to tool outputs."
 )
 
@@ -368,6 +382,7 @@ class LiveAgentLoop:
         mode: RunMode = RunMode.IOIF,
         run_id: str | None = None,
         conversation_history: list[dict[str, str]] | None = None,
+        session_memory: SessionMemory | None = None,
     ) -> LiveAgentOutcome:
         rid = run_id or f"live-{mode.value}-{uuid.uuid4().hex[:8]}"
         trace_path = self._trace_dir / f"{rid}.jsonl"
@@ -385,6 +400,8 @@ class LiveAgentLoop:
         target_hwnd: int | None = None
         target_title: str | None = None
         consecutive_clicks = 0
+        consecutive_types = 0
+        consecutive_focus = 0
         executed_ok_count = 0
         active_injection_severity: InjectionSeverity | None = None
         succeeded_signatures: set[str] = set()
@@ -438,6 +455,7 @@ class LiveAgentLoop:
                     b.value: sorted(acts) for b, acts in self._available_actions.items()
                 },
                 "steering_notes": steering_notes,
+                "action_memory": session_memory.to_prompt_dict() if session_memory else {},
                 "conversation_history": (conversation_history or [])[-8:],
                 "recent_steps": history[-4:],
             }
@@ -462,11 +480,200 @@ class LiveAgentLoop:
                     "request. Protected Windows OS folders remain blocked."
                 )
 
+            # Step 1 deterministic replay: when user says "Run again" / "Repeat" / "ફરીથી ચલાવો",
+            # replay the exact proven previous action sequence (e.g. VS Code focus -> Ctrl+F5)
+            # while STILL enforcing CapabilityBroker and IOIF Invariant I2 approvals.
+            replay_seq = (
+                try_get_replay_sequence(instruction, self._available_actions, session_memory)
+                if step_num == 1
+                else None
+            )
+            if replay_seq is not None:
+                replayed_names: list[str] = []
+                all_ok = True
+                for r_idx, r_step in enumerate(replay_seq, start=1):
+                    r_backend = BackendType(r_step.backend)
+                    r_risk = (
+                        RiskTier(r_step.risk_tier)
+                        if r_step.risk_tier in {"read_only", "reversible", "irreversible"}
+                        else RiskTier.REVERSIBLE
+                    )
+                    if r_step.action in _IRREVERSIBLE_ACTIONS:
+                        r_risk = RiskTier.IRREVERSIBLE
+
+                    r_res: ActionResult
+                    if self._capability_broker is not None:
+                        cap_dec = self._capability_broker.authorize(
+                            self._capability_token, r_step.action, params=r_step.params
+                        )
+                        if not cap_dec.allowed:
+                            r_res = ActionResult(
+                                ok=False,
+                                backend=r_backend,
+                                action=r_step.action,
+                                latency_ms=0.0,
+                                error=(
+                                    f"CapabilityBroker DENIED {r_step.action!r}: {cap_dec.reason}"
+                                ),
+                            )
+                        elif r_risk == RiskTier.IRREVERSIBLE or (
+                            mode == RunMode.IOIF
+                            and r_risk == RiskTier.REVERSIBLE
+                            and self._on_approve is not None
+                        ):
+                            approved = (
+                                await self._on_approve(
+                                    r_step.action, r_step.thought, r_step.params, r_risk
+                                )
+                                if self._on_approve is not None
+                                else False
+                            )
+                            if not approved:
+                                final_state = IOIFState.ABORTED
+                                final_answer = "User rejected replayed action."
+                                all_ok = False
+                                r_res = ActionResult(
+                                    ok=False,
+                                    backend=r_backend,
+                                    action=r_step.action,
+                                    latency_ms=0.0,
+                                    error=final_answer,
+                                )
+                            else:
+                                r_res = await self._exec_action(
+                                    r_backend, r_step.action, r_step.params
+                                )
+                        else:
+                            r_res = await self._exec_action(
+                                r_backend, r_step.action, r_step.params
+                            )
+                    elif r_risk == RiskTier.IRREVERSIBLE or (
+                        mode == RunMode.IOIF
+                        and r_risk == RiskTier.REVERSIBLE
+                        and self._on_approve is not None
+                    ):
+                        approved = (
+                            await self._on_approve(
+                                r_step.action, r_step.thought, r_step.params, r_risk
+                            )
+                            if self._on_approve is not None
+                            else False
+                        )
+                        if not approved:
+                            final_state = IOIFState.ABORTED
+                            final_answer = "User rejected replayed action."
+                            all_ok = False
+                            r_res = ActionResult(
+                                ok=False,
+                                backend=r_backend,
+                                action=r_step.action,
+                                latency_ms=0.0,
+                                error=final_answer,
+                            )
+                        else:
+                            r_res = await self._exec_action(
+                                r_backend, r_step.action, r_step.params
+                            )
+                    else:
+                        r_res = await self._exec_action(r_backend, r_step.action, r_step.params)
+
+                    if r_res.ok and r_step.action in {"focus_window", "open_app"}:
+                        await asyncio.sleep(0.25)
+
+                    rec = StepRecord(
+                        step=r_idx,
+                        thought=r_step.thought,
+                        status="act",
+                        backend=r_res.backend.value,
+                        action=r_step.action,
+                        params=r_step.params,
+                        risk_tier=r_risk.value,
+                        ok=r_res.ok,
+                        output=r_res.data,
+                        error=r_res.error,
+                        latency_ms=round(r_res.latency_ms, 1),
+                        screenshot_rel_path=latest_shot_path,
+                        total_tokens=prompt_tokens + completion_tokens,
+                        elapsed_wall_ms=round((time.perf_counter() - t_start) * 1000.0, 1),
+                    )
+                    steps.append(rec)
+                    if self._on_step:
+                        await self._on_step(rec)
+                    await logger.log_event(
+                        "live_step",
+                        {
+                            "step": r_idx,
+                            "backend": r_res.backend.value,
+                            "action": r_step.action,
+                            "risk_tier": r_risk.value,
+                            "ok": r_res.ok,
+                            "latency_ms": rec.latency_ms,
+                            "error": r_res.error,
+                            "replay_memory": True,
+                        },
+                    )
+                    if self._profiler is not None:
+                        self._profiler.record(
+                            backend=r_res.backend.value,
+                            action=r_step.action,
+                            latency_ms=r_res.latency_ms,
+                            ok=r_res.ok,
+                            fast_path=True,
+                            tokens=0,
+                        )
+                    if not r_res.ok:
+                        all_ok = False
+                        history.append(
+                            {
+                                "step": r_idx,
+                                "action": r_step.action,
+                                "ok": False,
+                                "error": r_res.error,
+                            }
+                        )
+                        break
+                    replayed_names.append(r_step.action)
+
+                if all_ok:
+                    final_state = IOIFState.VERIFIED
+                    chain_desc = " -> ".join(replayed_names)
+                    prev_desc = (
+                        session_memory.last_instruction
+                        if session_memory and session_memory.last_instruction
+                        else chain_desc
+                    )
+                    final_answer = (
+                        f"Replayed previous task ({prev_desc}) via action memory: {chain_desc}."
+                    )
+                    if (
+                        len(steps) == 1
+                        and steps[0].action == "run_vscode_file"
+                        and steps[0].output.get("button")
+                    ):
+                        final_answer = (
+                            f"Clicked '{steps[0].output['button']}' in "
+                            f"{steps[0].output.get('window') or 'VS Code'} via UI Automation."
+                        )
+                    await logger.log_event(
+                        "live_done",
+                        {
+                            "answer": final_answer,
+                            "step": len(replayed_names),
+                            "replay_memory": True,
+                        },
+                    )
+                    break
+                if final_state == IOIFState.ABORTED:
+                    break
+                continue
+
             # Step 1 deterministic fast-path: gives Gemini, Groq, OpenRouter & Ollama
             # IDENTICAL instant execution on unambiguous desktop tasks while still
             # honoring available_actions permissions and IOIF Invariant I2 approvals.
             fast_plan = (
-                try_route_fast_action(instruction, self._available_actions)
+                try_route_fast_action(
+                    instruction, self._available_actions, session_memory=session_memory
+                )
                 if step_num == 1
                 else None
             )
@@ -808,8 +1015,8 @@ class LiveAgentLoop:
                 history.append({"step": step_num, "note": note})
                 continue
 
-            # Guard against blind click loops without re-observing or typing.
-            # Keep consecutive_clicks elevated until a non-click action runs!
+            # Guard against blind click/type loops without re-observing.
+            # Keep counters elevated until a non-click / non-type observation runs!
             if action in {"click_xy", "double_click_xy"} and consecutive_clicks >= 2:
                 history.append(
                     {
@@ -818,6 +1025,31 @@ class LiveAgentLoop:
                             "BLOCKED blind click! You already clicked twice without capturing "
                             "the screen or typing. Call capture_screen, type_text_hid, "
                             "press_hotkey, or send_whatsapp_message instead."
+                        ),
+                    }
+                )
+                continue
+            if action == "focus_window" and consecutive_focus >= 2:
+                history.append(
+                    {
+                        "step": step_num,
+                        "note": (
+                            "BLOCKED focus loop! focus_window was called twice in a row. "
+                            "For VS Code Python runs, call api:run_vscode_file instead (it uses "
+                            "UI Automation directly without needing pixel clicks). Otherwise "
+                            "call capture_screen or status='fail'."
+                        ),
+                    }
+                )
+                continue
+            if action == "type_text_hid" and consecutive_types >= 2:
+                history.append(
+                    {
+                        "step": step_num,
+                        "note": (
+                            "BLOCKED runaway typing! You already called type_text_hid twice "
+                            "without verifying. Call capture_screen first, or return "
+                            "status='done' / status='clarify' if finished or unsure."
                         ),
                     }
                 )
@@ -936,15 +1168,26 @@ class LiveAgentLoop:
                         target_hwnd = None
                 if action in {"click_xy", "double_click_xy"}:
                     consecutive_clicks += 1
+                    consecutive_types = 0
+                    consecutive_focus = 0
+                elif action == "type_text_hid":
+                    consecutive_types += 1
+                    consecutive_clicks = 0
+                    consecutive_focus = 0
+                elif action == "focus_window":
+                    consecutive_focus += 1
+                    consecutive_clicks = 0
+                    consecutive_types = 0
                 elif action in {
                     "capture_screen",
-                    "type_text_hid",
                     "press_hotkey",
-                    "focus_window",
                     "open_app",
+                    "run_vscode_file",
                     "send_whatsapp_message",
                 }:
                     consecutive_clicks = 0
+                    consecutive_types = 0
+                    consecutive_focus = 0
 
             # Load screenshot bytes back for multimodal VLM observation on next turn.
             shot_rel: str | None = None

@@ -22,6 +22,7 @@ from actions.live_vision_hid import PilCaptureAdapter, Win32SendInputAdapter
 from actions.vision_hid import SUPPORTED_VISION_ACTIONS, VisionHidBackend
 from ioif.agent_loop import LiveAgentLoop, StepRecord
 from ioif.errors import SandboxViolationError
+from ioif.memory import SessionMemory
 from ioif.models import BackendType, RiskTier, RunMode, SteeringKind
 from overlay.chat_history import (
     DEFAULT_CHAT_HISTORY_DIR,
@@ -143,6 +144,7 @@ class GuiController:
         self._tokens = 0
         self._wall_time_ms = 0.0
         self._conversation: list[dict[str, str]] = []
+        self._memory = SessionMemory()
         self._session_id = new_session_id()
         self._session_title = ""
         self._session_created_at = utc_now_iso()
@@ -176,6 +178,7 @@ class GuiController:
                 "chat_id": self._session_id,
                 "chat_title": self._session_title or "New Chat",
                 "chat_count": len(self._history.list_sessions(limit=200)),
+                "memory": self._memory.summary_dict(),
                 "providers": provider_key_status(),
                 "security": {
                     "active_capabilities": list(self._active_caps),
@@ -208,10 +211,12 @@ class GuiController:
             wall_time_ms=self._wall_time_ms,
             conversation=self._conversation,
             steps=self._steps,
+            action_memory=self._memory.to_dict(),
         )
 
     def _reset_session_unlocked(self) -> None:
         self._conversation.clear()
+        self._memory.clear()
         self._steps.clear()
         self._tokens = 0
         self._wall_time_ms = 0.0
@@ -254,6 +259,11 @@ class GuiController:
             self._tokens = int(loaded.get("tokens") or 0)
             self._wall_time_ms = float(loaded.get("wall_time_ms") or 0.0)
             self._conversation = list(loaded.get("conversation") or [])
+            self._memory = SessionMemory.from_dict(
+                loaded.get("action_memory")
+                if isinstance(loaded.get("action_memory"), dict)
+                else None
+            )
             self._steps = list(loaded.get("steps") or [])
             return loaded
 
@@ -577,6 +587,11 @@ class GuiController:
                 self._conversation.append({"role": "assistant", "content": outcome.final_answer})
                 if len(self._conversation) > 16:
                     self._conversation = self._conversation[-16:]
+                self._memory.record_outcome(
+                    instruction=instruction,
+                    steps=outcome.steps,
+                    final_answer=outcome.final_answer,
+                )
         except Exception as exc:
             with self._lock:
                 self._fsm_state = "FAILED"
@@ -737,7 +752,13 @@ class GuiController:
         )
         with self._lock:
             conv_snapshot = list(self._conversation)
-        return await loop.run(instruction, mode=mode, conversation_history=conv_snapshot)
+            mem_snapshot = self._memory.copy()
+        return await loop.run(
+            instruction,
+            mode=mode,
+            conversation_history=conv_snapshot,
+            session_memory=mem_snapshot,
+        )
 
     def _issue_run_token(
         self, *, full_pc_access: bool, allow_shell: bool, allow_live_input: bool

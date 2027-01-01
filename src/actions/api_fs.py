@@ -28,6 +28,7 @@ from actions.apps import (
     open_url,
     play_youtube_video,
     resolve_app_executable,
+    run_vscode_file,
     search_web,
     send_whatsapp_file,
     send_whatsapp_message,
@@ -120,6 +121,7 @@ class ApiFsBackend:
             "list_running_apps": self._list_running_apps,
             "focus_window": self._focus_window,
             "close_app": self._close_app,
+            "run_vscode_file": self._run_vscode_file,
             "copy_file_to_clipboard": self._copy_file_to_clipboard,
             "send_whatsapp_message": self._send_whatsapp_message,
             "send_whatsapp_file": self._send_whatsapp_file,
@@ -393,7 +395,8 @@ class ApiFsBackend:
             raise ValueError("Missing or empty parameter: 'query'")
         site = str(params.get("site", "google")).strip().lower() or "google"
         browser = str(params["browser"]).strip() if params.get("browser") else None
-        return search_web(query, site=site, browser=browser)
+        same_tab = bool(params.get("same_tab", False))
+        return search_web(query, site=site, browser=browser, same_tab=same_tab, hid=self._hid)
 
     def _play_youtube_video(self, params: dict[str, Any]) -> dict[str, Any]:
         self._require_apps_enabled()
@@ -422,6 +425,11 @@ class ApiFsBackend:
         if target is None or not str(target).strip():
             raise ValueError("Missing or empty parameter: 'target'")
         return close_app(str(target).strip(), force=bool(params.get("force", False)))
+
+    def _run_vscode_file(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_apps_enabled()
+        prefer_button = bool(params.get("prefer_button", True))
+        return run_vscode_file(prefer_button=prefer_button, hid=self._hid)
 
     def _copy_file_to_clipboard(self, params: dict[str, Any]) -> dict[str, Any]:
         target = self._require_path(params)

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from actions.translit import resolve_contact_name, resolve_indic_search_term
+from ioif.memory import ActionStepMemory, SessionMemory
 from ioif.models import BackendType, RiskTier
 
 _QUESTION_PREFIX_RE = re.compile(
@@ -146,15 +147,28 @@ _FOCUS_RE = re.compile(
     re.IGNORECASE,
 )
 
+_SAME_TAB_PHRASE_RE = re.compile(
+    r"\b(?:on|in|into|using)\s+(?:the\s+)?"
+    r"(?:same|this|current|active|that|existing)\s+(?:tab|window|page|site|time)\b"
+    r"|\b(?:here|there)\s*$",
+    re.IGNORECASE,
+)
+
 _TRAILING_SEARCH_SITE_RE = re.compile(
-    r"\s+(?:on|in|using)\s+(?:the\s+)?"
-    rf"(?:{_SUPPORTED_SITE_NAMES}|chrome|edge|firefox|brave)\s*$",
+    r"\s+(?:on|in|into|using)\s+(?:the\s+)?"
+    rf"(?:{_SUPPORTED_SITE_NAMES}|chrome|edge|firefox|brave|"
+    r"(?:same|this|current|active|that|existing)\s+(?:tab|window|page|site|time))\s*$"
+    r"|\s+(?:here|there)\s*$",
     re.IGNORECASE,
 )
 
 
+def _wants_same_tab(raw: str) -> bool:
+    return bool(_SAME_TAB_PHRASE_RE.search(raw))
+
+
 def _clean_search_query(raw: str) -> str:
-    """Strip sentence punctuation & any leftover 'on YouTube/Google' tail from voice queries."""
+    """Strip sentence punctuation & leftover 'on YouTube/Google/same tab' tails."""
     cleaned = raw.strip().strip("\"'").rstrip(".!?।").strip()
     while True:
         trimmed = _TRAILING_SEARCH_SITE_RE.sub("", cleaned).strip().rstrip(".!?।").strip()
@@ -249,6 +263,82 @@ _EN_GOOGLE_SEARCH_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Follow-up repeat commands: "run again", "do that again", "repeat", "ફરીથી ચલાવો"
+_REPEAT_RE = re.compile(
+    r"^\s*(?:please\s+|now\s+)?(?:"
+    r"(?:run|do|execute|try|play|send|open)\s+(?:it|that|this)?\s*(?:again|one\s+more\s+time)"
+    r"|repeat(?:\s+(?:it|that|this|last\s+(?:action|command|step)))?"
+    r"|same\s+(?:thing|command)(?:\s+again)?"
+    r"|again"
+    r"|ફરી(?:થી)?\s*(?:ચલાવો|કરો|ઓપન\s*કરો|ખોલો|મોકલો)"
+    r"|फिर\s*से\s*(?:चलाओ|करो|खोलो)"
+    r"|दोबारा\s*(?:चलाओ|करो)"
+    r")[.\s!।]*$",
+    re.IGNORECASE,
+)
+
+# Follow-up site redirect fragment: "On YouTube.", "No, on Wikipedia.", "In Chrome."
+_SITE_ONLY_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:no[,\s]+|actually[,\s]+|not\s+google[,\s]+|i\s+mean[,\s]+|make\s+it\s+)?"
+    rf"(?:on|in|at|using)\s+(?:the\s+)?(?P<site>{_SUPPORTED_SITE_NAMES})(?:\.(?:com|org|in))?"
+    r"(?:\s+(?:in|on|using)\s+(?P<browser>chrome|edge|firefox|brave))?[.\s!।]*$",
+    re.IGNORECASE,
+)
+_INDIC_SITE_FOLLOWUP_MAP: dict[str, str] = {
+    "યુટ્યુબ": "youtube",
+    "યૂટ્યૂબ": "youtube",
+    "ગૂગલ": "google",
+    "વિકિપીડિયા": "wikipedia",
+    "ગિટહબ": "github",
+    "यूट्यूब": "youtube",
+    "गूगल": "google",
+    "विकिपीडिया": "wikipedia",
+    "गिटहब": "github",
+}
+_INDIC_SITE_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:ના[,\s]+|નહીં[,\s]+|नहीं[,\s]+)?(?P<site>"
+    + "|".join(re.escape(k) for k in _INDIC_SITE_FOLLOWUP_MAP)
+    + r")\s*(?:પર|માં|ઉપર|पर|में)[.\s!।]*$",
+    re.IGNORECASE,
+)
+_BROWSER_ONLY_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:in|on|using)\s+(?:the\s+)?(?P<browser>chrome|edge|firefox|brave)[.\s!।]*$",
+    re.IGNORECASE,
+)
+
+# VS Code active-program run commands (direct or follow-up when VS Code is active_app).
+_VSCODE_EXPLICIT_RUN_RE = re.compile(
+    r"^\s*(?:please\s+|now\s+)?(?:run|execute|start)\s+"
+    r"(?:the\s+|my\s+)?(?:current\s+|active\s+|open\s+)?"
+    r"(?:python\s+)?(?:program|code|file|script|app)?\s*"
+    r"(?:currently\s+(?:working|open)\s+)?"
+    r"(?:on|in|inside|with)\s+(?:the\s+)?(?:vs\s*code|visual\s+studio\s+code)[.\s!।]*$",
+    re.IGNORECASE,
+)
+_VSCODE_FOLLOWUP_RUN_RE = re.compile(
+    r"^\s*(?:please\s+|now\s+)?(?:"
+    r"(?:run|execute|start)\s+(?:it|that|this|the\s+program|my\s+program|the\s+code|my\s+code|"
+    r"the\s+file|this\s+file|python|code|program|script)"
+    r"|(?:(?:run|execute|press|click)\s+)?(?:by|with|using)\s+(?:the\s+)?"
+    r"(?:button|run\s+button|play\s+button|shortcut|shortcut\s+key|shotcut\s+key|hotkey|"
+    r"ctrl\s*\+?\s*f5|f5)(?:\s+not\s+[A-Za-z0-9 +\-]+)*"
+    r"|(?:click|press)\s+(?:the\s+)?(?:above\s+)?(?:run|play)\s+(?:button|icon)"
+    r"|(?:press|hit|use)\s+(?:ctrl\s*\+?\s*f5|f5)"
+    r")[.\s!।]*$",
+    re.IGNORECASE,
+)
+
+_IRREVERSIBLE_FAST_ACTIONS = frozenset(
+    {
+        "delete_file",
+        "delete_dir",
+        "run_command",
+        "close_app",
+        "send_whatsapp_message",
+        "send_whatsapp_file",
+    }
+)
+
 # Simple app launch: "open chrome", "launch notepad", "open calculator"
 _KNOWN_APP_NAMES: dict[str, str] = {
     "chrome": "chrome",
@@ -329,9 +419,111 @@ def _is_phone(target: str) -> bool:
     return len(digits) >= 8 and not re.search(r"[A-Za-z]", target)
 
 
+def is_repeat_command(instruction: str) -> bool:
+    """Return True when the user asks to repeat/re-run the previous action."""
+    return bool(_REPEAT_RE.match(instruction.strip()))
+
+
+def try_get_replay_sequence(
+    instruction: str,
+    available_actions: Mapping[BackendType, frozenset[str]],
+    session_memory: SessionMemory | None,
+) -> list[ActionStepMemory] | None:
+    """Return deterministic replay sequence for 'Run again' or VS Code run follow-ups."""
+    text = instruction.strip()
+    mem = session_memory
+
+    # 1) VS Code explicit or context-aware run ("run the program on vs code", "run by button").
+    vscode_active = bool(
+        mem is not None
+        and any(tok in mem.active_app.lower() for tok in ("visual studio code", "vscode", ".py"))
+    )
+    wants_vscode_run = bool(_VSCODE_EXPLICIT_RUN_RE.match(text)) or (
+        vscode_active and bool(_VSCODE_FOLLOWUP_RUN_RE.match(text))
+    )
+    if wants_vscode_run and _has(available_actions, BackendType.API, "run_vscode_file"):
+        low_t = text.lower()
+        prefer_btn = not bool(
+            re.search(
+                r"^\s*(?:run\s+)?(?:by|with|using|press)\s+(?:shortcut|shotcut|hotkey|ctrl|f5)",
+                low_t,
+            )
+        )
+        return [
+            ActionStepMemory(
+                backend=BackendType.API.value,
+                action="run_vscode_file",
+                params={"prefer_button": prefer_btn},
+                risk_tier=RiskTier.REVERSIBLE.value,
+                thought=(
+                    "Invoke VS Code's native 'Run Python File' button via Windows UI Automation "
+                    "(zero pixel guessing, zero DPI drift)."
+                ),
+            )
+        ]
+    if (
+        wants_vscode_run
+        and _has(available_actions, BackendType.API, "focus_window")
+        and _has(available_actions, BackendType.VISION, "press_hotkey")
+    ):
+        return [
+            ActionStepMemory(
+                backend=BackendType.API.value,
+                action="focus_window",
+                params={"title": "Visual Studio Code"},
+                risk_tier=RiskTier.REVERSIBLE.value,
+                thought="Focus Visual Studio Code before running the active file.",
+            ),
+            ActionStepMemory(
+                backend=BackendType.VISION.value,
+                action="press_hotkey",
+                params={"keys": ["ctrl", "1"]},
+                risk_tier=RiskTier.REVERSIBLE.value,
+                thought="Ensure the active editor tab (not terminal/sidebar) has focus.",
+            ),
+            ActionStepMemory(
+                backend=BackendType.VISION.value,
+                action="press_hotkey",
+                params={"keys": ["ctrl", "f5"]},
+                risk_tier=RiskTier.REVERSIBLE.value,
+                thought="Run the active file in VS Code without debugging (Ctrl+F5).",
+            ),
+        ]
+
+    # 2) Generic repeat of last executable recipe ("Run again.", "Do that again", "ફરીથી ચલાવો").
+    if mem is None or not mem.last_run_steps:
+        return None
+    if not is_repeat_command(text):
+        return None
+    steps: list[ActionStepMemory] = []
+    for step in mem.last_run_steps:
+        btype = (
+            BackendType(step.backend) if step.backend in {"api", "cdp", "uia", "vision"} else None
+        )
+        if btype is None or not _has(available_actions, btype, step.action):
+            return None
+        risk = (
+            RiskTier.IRREVERSIBLE.value
+            if step.action in _IRREVERSIBLE_FAST_ACTIONS
+            else step.risk_tier
+        )
+        steps.append(
+            ActionStepMemory(
+                backend=step.backend,
+                action=step.action,
+                params=dict(step.params),
+                risk_tier=risk,
+                thought=f"Replaying previous step ({step.action}) from action memory.",
+            )
+        )
+    return steps or None
+
+
 def try_route_fast_action(
     instruction: str,
     available_actions: Mapping[BackendType, frozenset[str]],
+    *,
+    session_memory: SessionMemory | None = None,
 ) -> FastActionPlan | None:
     """Return a deterministic single-step plan for unambiguous desktop tasks, else None."""
     text = instruction.strip()
@@ -339,6 +531,69 @@ def try_route_fast_action(
         return None
 
     low = text.lower()
+    mem = session_memory
+
+    # -1) Context-aware site/browser follow-up redirect ("On YouTube.", "No, on Wikipedia.")
+    if mem is not None and mem.last_search_query and _has(
+        available_actions, BackendType.API, "search_web"
+    ):
+        m_sf = _SITE_ONLY_FOLLOWUP_RE.match(text)
+        if m_sf:
+            site_name = m_sf.group("site").lower()
+            browser = (m_sf.group("browser") or mem.active_browser or "chrome").lower()
+            return FastActionPlan(
+                backend=BackendType.API,
+                action="search_web",
+                params={"query": mem.last_search_query, "site": site_name, "browser": browser},
+                risk_tier=RiskTier.REVERSIBLE,
+                thought=(
+                    f"Follow-up site redirect using action memory: searching "
+                    f"{mem.last_search_query!r} on {site_name.title()}."
+                ),
+                summary=(
+                    f"Searched {site_name.title()} for {mem.last_search_query!r} "
+                    f"in {browser.title()}."
+                ),
+            )
+        m_isf = _INDIC_SITE_FOLLOWUP_RE.match(text)
+        if m_isf:
+            site_name = _INDIC_SITE_FOLLOWUP_MAP[m_isf.group("site")]
+            browser = (mem.active_browser or "chrome").lower()
+            return FastActionPlan(
+                backend=BackendType.API,
+                action="search_web",
+                params={"query": mem.last_search_query, "site": site_name, "browser": browser},
+                risk_tier=RiskTier.REVERSIBLE,
+                thought=(
+                    f"Follow-up Indic site redirect using action memory: "
+                    f"{mem.last_search_query!r} on {site_name.title()}."
+                ),
+                summary=(
+                    f"Searched {site_name.title()} for {mem.last_search_query!r} "
+                    f"in {browser.title()}."
+                ),
+            )
+        m_bf = _BROWSER_ONLY_FOLLOWUP_RE.match(text)
+        if m_bf and mem.last_search_site:
+            browser = m_bf.group("browser").lower()
+            return FastActionPlan(
+                backend=BackendType.API,
+                action="search_web",
+                params={
+                    "query": mem.last_search_query,
+                    "site": mem.last_search_site,
+                    "browser": browser,
+                },
+                risk_tier=RiskTier.REVERSIBLE,
+                thought=(
+                    f"Follow-up browser redirect using action memory: "
+                    f"{mem.last_search_query!r} on {mem.last_search_site.title()} in {browser}."
+                ),
+                summary=(
+                    f"Searched {mem.last_search_site.title()} for {mem.last_search_query!r} "
+                    f"in {browser.title()}."
+                ),
+            )
 
     # 0a) Gujarati / Hindi direct YouTube video play (skip only if WhatsApp is also requested).
     if (
@@ -631,6 +886,8 @@ def try_route_fast_action(
                     params_sw: dict[str, Any] = {"query": query, "site": site}
                     if browser:
                         params_sw["browser"] = browser
+                    elif mem is not None and mem.active_browser:
+                        params_sw["browser"] = mem.active_browser
                     return FastActionPlan(
                         backend=BackendType.API,
                         action="search_web",
@@ -658,15 +915,48 @@ def try_route_fast_action(
                 )
         m_en_g = _EN_GOOGLE_SEARCH_RE.match(text)
         if m_en_g and _has(available_actions, BackendType.API, "search_web"):
-            query = _clean_search_query(m_en_g.group("query"))
+            raw_q = m_en_g.group("query")
+            same_tab = _wants_same_tab(text)
+            query = _clean_search_query(raw_q)
             if query and not re.search(r"\b(file|folder|dir|disk|pc|computer|whatsapp)\b", low):
+                explicit_google = bool(re.search(r"^\s*google\b|\bon\s+google\b", low))
+                target_site = (
+                    "google"
+                    if explicit_google
+                    else (mem.active_site if (mem is not None and mem.active_site) else "google")
+                )
+                browser = (
+                    mem.active_browser if (mem is not None and mem.active_browser) else "chrome"
+                )
+                sw_params: dict[str, Any] = {
+                    "query": query,
+                    "site": target_site,
+                    "browser": browser,
+                }
+                if same_tab:
+                    sw_params["same_tab"] = True
+                tab_note = " in same tab" if same_tab else ""
+                if target_site != "google":
+                    thought_msg = (
+                        f"Context-aware search using active_site={target_site!r}: "
+                        f"{query!r} in {browser.title()}{tab_note}."
+                    )
+                    summary_msg = (
+                        f"Searched {target_site.title()} for {query!r} "
+                        f"in {browser.title()}{tab_note}."
+                    )
+                else:
+                    thought_msg = (
+                        f"Direct Google search for {query!r}{tab_note} (exact UTF-8 encoding)."
+                    )
+                    summary_msg = f"Searched Google for {query!r} in {browser.title()}{tab_note}."
                 return FastActionPlan(
                     backend=BackendType.API,
                     action="search_web",
-                    params={"query": query, "site": "google", "browser": "chrome"},
+                    params=sw_params,
                     risk_tier=RiskTier.REVERSIBLE,
-                    thought=f"Direct Google search for {query!r} (exact UTF-8 encoding).",
-                    summary=f"Searched Google for {query!r} in Chrome.",
+                    thought=thought_msg,
+                    summary=summary_msg,
                 )
 
     # 5) Direct URL open.

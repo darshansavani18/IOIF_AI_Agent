@@ -1,0 +1,1 @@
+participant_id,order_group,condition,task_id,binary_success,requirement_completion_pct,wall_time_s,clarification_turns,user_interventions,nasa_tlx_overall,sus_score,trust_1to7,control_1to7,preferred_condition,notes

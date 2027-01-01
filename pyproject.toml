@@ -34,6 +34,7 @@ tts = ["edge-tts>=6.1"]
 ioif-gui = "overlay.web_gui:main"
 ioif-cli = "ioif.cli:main"
 ioif-demo = "ioif.demo:main"
+ioif-bench = "benchmarks.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
