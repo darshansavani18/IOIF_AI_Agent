@@ -5,10 +5,13 @@ from actions.apps import (
     APP_ACTIONS,
     MESSAGING_ACTIONS,
     copy_file_to_clipboard,
+    download_image,
     find_youtube_video,
     play_youtube_video,
     search_web,
+    send_gmail_message,
     send_whatsapp_file,
+    set_wallpaper,
 )
 from actions.base import BACKEND_PRIORITY, ActionBackend, ActionResult
 from actions.cdp import SUPPORTED_CDP_ACTIONS, CdpBackend, CdpPageAdapter
@@ -55,10 +58,13 @@ __all__ = [
     "VisionHidBackend",
     "Win32SendInputAdapter",
     "copy_file_to_clipboard",
+    "download_image",
     "find_youtube_video",
     "normalize_absolute_xy",
     "play_youtube_video",
     "resolve_virtual_key",
     "search_web",
+    "send_gmail_message",
     "send_whatsapp_file",
+    "set_wallpaper",
 ]

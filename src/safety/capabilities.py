@@ -86,6 +86,8 @@ ACTION_CAPABILITIES: Final[dict[str, frozenset[Capability]]] = {
     "open_url": frozenset({Capability.BROWSER_NAVIGATE}),
     "search_web": frozenset({Capability.BROWSER_NAVIGATE}),
     "play_youtube_video": frozenset({Capability.BROWSER_NAVIGATE}),
+    "download_image": frozenset({Capability.BROWSER_NAVIGATE, Capability.FS_WRITE}),
+    "set_wallpaper": frozenset({Capability.FS_READ, Capability.APP_LAUNCH}),
     "list_running_apps": frozenset({Capability.APP_LAUNCH}),
     "focus_window": frozenset({Capability.APP_LAUNCH}),
     "run_vscode_file": frozenset({Capability.APP_LAUNCH}),
@@ -93,6 +95,9 @@ ACTION_CAPABILITIES: Final[dict[str, frozenset[Capability]]] = {
     "send_whatsapp_message": frozenset({Capability.MESSAGING_SEND, Capability.HID_INPUT}),
     "send_whatsapp_file": frozenset(
         {Capability.FS_READ, Capability.MESSAGING_SEND, Capability.HID_INPUT}
+    ),
+    "send_gmail_message": frozenset(
+        {Capability.BROWSER_NAVIGATE, Capability.MESSAGING_SEND, Capability.HID_INPUT}
     ),
     # CDP / Browser
     "navigate": frozenset({Capability.BROWSER_NAVIGATE}),

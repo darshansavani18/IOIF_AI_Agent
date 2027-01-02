@@ -44,6 +44,7 @@ _IRREVERSIBLE_ACTIONS = frozenset(
         "close_app",
         "send_whatsapp_message",
         "send_whatsapp_file",
+        "send_gmail_message",
     }
 )
 _DEDUP_ACTIONS = frozenset(
@@ -59,6 +60,7 @@ _DEDUP_ACTIONS = frozenset(
         "make_dir",
         "send_whatsapp_message",
         "send_whatsapp_file",
+        "send_gmail_message",
     }
 )
 
@@ -132,12 +134,15 @@ _AGENT_SYSTEM = (
     'open_url -> {"url":"https://...","browser":"chrome"}; '
     'search_web -> {"query":"Odoo","site":"google","browser":"chrome","same_tab":false}; '
     'play_youtube_video -> {"query":"Total Gaming","browser":"chrome","latest":true}; '
+    'download_image -> {"query":"Spider-Man","save_to":"","open_after":false}; '
+    'set_wallpaper -> {"path":"spider_man.jpg","style":"fill"}; '
     "list_running_apps -> {}; "
     'focus_window -> {"title":"Chrome"}; '
     'run_vscode_file -> {"prefer_button":true}; '
     'close_app -> {"target":"notepad","force":false}; '
-    'send_whatsapp_message -> {"contact":"Dharm","message":"hi","send":true}; '
+    'send_whatsapp_message -> {"contact":"Dharm","message":"hi","send":true,"reuse_chat":false}; '
     'send_whatsapp_file -> {"contact":"Dharm","file_path":"D:\\\\a.pdf","caption":"","send":true}; '
+    'send_gmail_message -> {"to":"user@example.com","subject":"","body":"Hello","send":true}; '
     'copy_file_to_clipboard -> {"path":"D:\\\\file.pdf"}; '
     'run_command -> {"command":"...","cwd":".","shell":"powershell"}; '
     'convert_file/extract_archive/copy_file/move_file -> {"src":"a","dst":"b"}; '
@@ -189,13 +194,26 @@ _AGENT_SYSTEM = (
     "Strip suffixes like '-ને'/'-को'. Keep `message` in the user's requested language.\n"
     "- To send a WhatsApp text message, ALWAYS call `api:send_whatsapp_message` (keyboard-first, "
     "zero pixel guessing!) if listed in available_actions — NEVER try clicking pixels! "
+    "If `action_memory.last_whatsapp_contact` already matches the recipient, set "
+    "`reuse_chat: true` so it types straight into the open chat without re-searching! "
     "After it runs with ok=true, NEVER repeat it for the same recipient/message — move directly "
     "to the next requested task (e.g. open_url for YouTube/Chrome) or return status='done'! "
     "If send_whatsapp_message is NOT in available_actions, return status='fail' asking the user "
     "to enable BOTH 'Shell / Apps' and 'Live Mouse/KB'.\n"
     "- When the user ONLY asks to take/capture a screenshot, call capture_screen ONCE and "
     "immediately return status='done'.\n"
-    "- Mark delete/destructive/close_app/send_whatsapp_message/shell actions as "
+    "- To set Windows desktop wallpaper, ALWAYS call `api:set_wallpaper` (native Win32 "
+    "SystemParametersInfoW + registry verified!) — NEVER improvise nested `powershell -Command` "
+    "or deprecated `rundll32 UpdatePerUserSystemParameters`!\n"
+    "- `api:run_command` ALREADY executes inside PowerShell when shell='powershell' — NEVER wrap "
+    "your command inside `powershell -Command \"...\"` (it breaks `$vars` and quotes!).\n"
+    "- To DOWNLOAD/SAVE an image from the web/Chrome/Google (e.g. 'Download a Spider-Man "
+    "image'), ALWAYS call `api:download_image` (direct SSRF-safe download + magic-byte verify!) — "
+    "NEVER pixel-click Google Images or right-click Save As!\n"
+    "- To send an email via Gmail, ALWAYS call `api:send_gmail_message` (official pre-filled "
+    "Gmail compose URL + Ctrl+Enter, zero pixel clicking!) — NEVER reopen mail.google.com in a "
+    "loop or try clicking the Compose button coordinates!\n"
+    "- Mark delete/destructive/close_app/send_whatsapp_message/send_gmail_message/shell actions as "
     "risk_tier='irreversible'.\n"
     "- Ask at most 1-2 clarification questions ONLY if target filename/goal is missing; "
     "otherwise act immediately.\n"
@@ -402,6 +420,8 @@ class LiveAgentLoop:
         consecutive_clicks = 0
         consecutive_types = 0
         consecutive_focus = 0
+        last_open_url = ""
+        consecutive_same_url = 0
         executed_ok_count = 0
         active_injection_severity: InjectionSeverity | None = None
         succeeded_signatures: set[str] = set()
@@ -743,11 +763,48 @@ class LiveAgentLoop:
                             pass
 
                 answer_text = fast_plan.summary
+                gmail_send_unverified = False
+                if res.ok and fast_plan.action == "send_gmail_message":
+                    wants_send = bool(fast_plan.params.get("send", True))
+                    was_sent = bool(res.data.get("sent", False))
+                    was_verified = bool(res.data.get("verified_sent", False))
+                    recip = str(res.data.get("to") or fast_plan.params.get("to") or "recipient")
+                    if wants_send and not was_sent:
+                        gmail_send_unverified = True
+                        note_txt = str(res.data.get("note") or "Send button remained visible.")
+                        answer_text = f"NOT CONFIRMED SENT to {recip}: {note_txt}"
+                    elif wants_send and was_verified:
+                        answer_text = (
+                            f"Email SENT and verified to {recip} "
+                            "(Gmail Send button closed)."
+                        )
+                    elif not wants_send:
+                        answer_text = f"Opened pre-filled Gmail draft for {recip} (not sent)."
+                if res.ok and fast_plan.action == "set_wallpaper":
+                    fp_show = str(res.data.get("rel_path") or res.data.get("path") or "")
+                    st_name = str(res.data.get("style") or "fill")
+                    answer_text = (
+                        f"Set {fp_show} as your desktop wallpaper ({st_name}, "
+                        "verified via Win32 + registry)."
+                    )
+                if res.ok and fast_plan.action == "download_image":
+                    fp_show = str(res.data.get("rel_path") or res.data.get("path") or "")
+                    kb = round(int(res.data.get("bytes", 0)) / 1024.0, 1)
+                    dims = (
+                        f"{res.data['width']}x{res.data['height']}, "
+                        if res.data.get("width") and res.data.get("height")
+                        else ""
+                    )
+                    src_name = str(res.data.get("source") or "web").replace("_", " ")
+                    answer_text = (
+                        f"Downloaded image to {fp_show} ({dims}{kb} KB) from {src_name}."
+                    )
                 if res.ok and fast_plan.action == "list_running_apps":
                     titles = [str(w.get("title", "")) for w in (res.data.get("windows") or [])]
                     if titles:
                         answer_text = "Open windows:\n" + "\n".join(f"- {t}" for t in titles)
 
+                step_ok = res.ok and not gmail_send_unverified
                 rec = StepRecord(
                     step=step_num,
                     thought=fast_plan.thought,
@@ -756,9 +813,9 @@ class LiveAgentLoop:
                     action=fast_plan.action,
                     params=fast_plan.params,
                     risk_tier=fast_plan.risk_tier.value,
-                    ok=res.ok,
+                    ok=step_ok,
                     output=res.data if not res.ok else {**res.data, "final_answer": answer_text},
-                    error=res.error,
+                    error=answer_text if gmail_send_unverified else res.error,
                     latency_ms=round(res.latency_ms, 1),
                     screenshot_rel_path=shot_rel_fp or latest_shot_path,
                     total_tokens=prompt_tokens + completion_tokens,
@@ -774,9 +831,9 @@ class LiveAgentLoop:
                         "backend": res.backend.value,
                         "action": fast_plan.action,
                         "risk_tier": fast_plan.risk_tier.value,
-                        "ok": res.ok,
+                        "ok": step_ok,
                         "latency_ms": rec.latency_ms,
-                        "error": res.error,
+                        "error": rec.error,
                         "fast_path": True,
                     },
                 )
@@ -785,10 +842,23 @@ class LiveAgentLoop:
                         backend=res.backend.value,
                         action=fast_plan.action,
                         latency_ms=res.latency_ms,
-                        ok=res.ok,
+                        ok=step_ok,
                         fast_path=True,
                         tokens=0,
                     )
+                if gmail_send_unverified:
+                    final_state = IOIFState.FAILED
+                    final_answer = answer_text
+                    await logger.log_event(
+                        "live_done",
+                        {
+                            "answer": final_answer,
+                            "step": step_num,
+                            "fast_path": True,
+                            "verified_sent": False,
+                        },
+                    )
+                    break
                 if res.ok:
                     final_state = IOIFState.VERIFIED
                     final_answer = answer_text
@@ -1002,6 +1072,15 @@ class LiveAgentLoop:
                 app_str = str(params.get("app") or params.get("name") or "").strip().lower()
                 if app_str in _SHELL_APP_NAMES or "\\" in app_str or "/" in app_str:
                     risk = RiskTier.IRREVERSIBLE
+            elif (
+                action == "send_whatsapp_message"
+                and session_memory is not None
+                and session_memory.last_whatsapp_contact
+                and "reuse_chat" not in params
+            ):
+                req_c = str(params.get("contact") or "").strip().lower()
+                if req_c and req_c == session_memory.last_whatsapp_contact.strip().lower():
+                    params = {**params, "reuse_chat": True}
 
             # Prevent small local models from repeating identical file writes forever.
             # NEVER block observation/GUI actions (capture_screen, sleep_ms, click_xy,
@@ -1038,6 +1117,23 @@ class LiveAgentLoop:
                             "For VS Code Python runs, call api:run_vscode_file instead (it uses "
                             "UI Automation directly without needing pixel clicks). Otherwise "
                             "call capture_screen or status='fail'."
+                        ),
+                    }
+                )
+                continue
+            if (
+                action == "open_url"
+                and str(params.get("url") or "").strip().lower().rstrip("/") == last_open_url
+                and consecutive_same_url >= 1
+            ):
+                history.append(
+                    {
+                        "step": step_num,
+                        "note": (
+                            f"BLOCKED duplicate open_url loop for {last_open_url!r}! "
+                            "Do NOT reopen the same URL repeatedly. To send an email in Gmail, "
+                            "call api:send_gmail_message; to search a site, call api:search_web; "
+                            "otherwise return status='fail' with a clear reason."
                         ),
                     }
                 )
@@ -1178,16 +1274,28 @@ class LiveAgentLoop:
                     consecutive_focus += 1
                     consecutive_clicks = 0
                     consecutive_types = 0
+                elif action == "open_url":
+                    cur_url = str(params.get("url") or "").strip().lower().rstrip("/")
+                    if cur_url and cur_url == last_open_url:
+                        consecutive_same_url += 1
+                    else:
+                        last_open_url = cur_url
+                        consecutive_same_url = 1
+                    consecutive_clicks = 0
+                    consecutive_types = 0
+                    consecutive_focus = 0
                 elif action in {
                     "capture_screen",
                     "press_hotkey",
                     "open_app",
                     "run_vscode_file",
                     "send_whatsapp_message",
+                    "send_gmail_message",
                 }:
                     consecutive_clicks = 0
                     consecutive_types = 0
                     consecutive_focus = 0
+                    consecutive_same_url = 0
 
             # Load screenshot bytes back for multimodal VLM observation on next turn.
             shot_rel: str | None = None

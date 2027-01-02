@@ -648,3 +648,560 @@ def test_search_web_mojibake_guard_and_multilingual_search() -> None:
 
     # Unseen Gujarati phrase falls through to LLM (which uses safe api:search_web).
     assert try_route_fast_action("ભારતના વડાપ્રધાન સર્ચ કરો", acts) is None
+
+
+async def test_send_gmail_message_routing_safety_and_i2_execution(tmp_path: Path) -> None:
+    import pytest
+
+    from actions.apps import send_gmail_message
+    from ioif.memory import SessionMemory
+    from safety.capabilities import CapabilityBroker, CapabilityProfile
+    from safety.injection_guard import InjectionSeverity, guard_action_against_injection
+
+    acts = _all_actions()
+
+    # Exact phrasing from the user's failing screenshot!
+    plan = try_route_fast_action(
+        "open gmail and send the mail to dharamsavani40@gmail.com and send him Hello",
+        acts,
+    )
+    assert plan is not None
+    assert plan.action == "send_gmail_message"
+    assert plan.params == {
+        "to": "dharamsavani40@gmail.com",
+        "subject": "",
+        "body": "Hello",
+        "browser": "chrome",
+        "send": True,
+    }
+    assert plan.risk_tier == RiskTier.IRREVERSIBLE
+
+    # Subject + body + browser + draft variants.
+    subj_plan = try_route_fast_action(
+        "send email to alice@example.com subject Project Update saying Here is the PDF in edge",
+        acts,
+    )
+    assert subj_plan is not None and subj_plan.action == "send_gmail_message"
+    assert subj_plan.params == {
+        "to": "alice@example.com",
+        "subject": "Project Update",
+        "body": "Here is the PDF",
+        "browser": "edge",
+        "send": True,
+    }
+
+    draft_plan = try_route_fast_action(
+        "draft email to bob@example.com saying See you tomorrow",
+        acts,
+    )
+    assert draft_plan is not None and draft_plan.action == "send_gmail_message"
+    assert draft_plan.params["send"] is False
+    assert draft_plan.params["body"] == "See you tomorrow"
+
+    # Missing body/subject or disabled permissions must NOT hijack.
+    assert try_route_fast_action("open gmail and send email to a@b.com", acts) is None
+    assert try_route_fast_action("how to send email to a@b.com saying hi", acts) is None
+    no_msg = {
+        BackendType.API: SUPPORTED_API_FS_ACTIONS | APP_ACTIONS,
+        BackendType.VISION: SUPPORTED_VISION_ACTIONS,
+    }
+    assert (
+        try_route_fast_action("send email to a@b.com saying hi", no_msg) is None
+    )
+
+    # Exact UTF-8 compose URL + fallback Ctrl+Enter when send_button_finder is None.
+    opened: list[tuple[str, str | None]] = []
+    hid = _RecordingHid()
+    res = send_gmail_message(
+        to="dharamsavani40@gmail.com",
+        subject="Hello Subject",
+        body="Hello World",
+        browser="chrome",
+        hid=hid,
+        send=True,
+        sleep_fn=lambda _s: None,
+        opener=lambda url, browser=None: (opened.append((url, browser)), {"browser": browser})[1],
+        focus_fn=lambda _h: {"focused": True, "is_foreground": True, "title": "Gmail - Chrome"},
+        send_button_finder=None,
+    )
+    assert res["sent"] is True
+    assert res["drafted"] is True
+    assert res["method"] == "gmail_compose_url_ctrl_enter"
+    assert opened[0][1] == "chrome"
+    assert opened[0][0] == (
+        "https://mail.google.com/mail/?view=cm&fs=1"
+        "&to=dharamsavani40%40gmail.com&su=Hello%20Subject&body=Hello%20World"
+    )
+    assert hid.events == [("hotkey", ("ctrl", "enter"))]
+
+    # Primary flow: locate blue Send button -> click -> verify button disappeared!
+    hid_btn = _RecordingHid()
+    btn_seq = iter([(216, 880), None])
+    res_btn = send_gmail_message(
+        to="dharamsavani40@gmail.com",
+        body="Hello",
+        browser="chrome",
+        hid=hid_btn,
+        send=True,
+        sleep_fn=lambda _s: None,
+        opener=lambda url, browser=None: {"browser": browser, "url": url},
+        focus_fn=lambda _h: {
+            "focused": True,
+            "is_foreground": True,
+            "hwnd": 42,
+            "title": "Compose Mail - Gmail - Google Chrome",
+        },
+        send_button_finder=lambda **_kw: next(btn_seq),
+    )
+    assert res_btn["sent"] is True and res_btn["verified_sent"] is True
+    assert res_btn["method"] == "gmail_blue_send_button_click"
+    assert hid_btn.events == [("click", (216, 880, "left"))]
+
+    # Invariant I1: if blue Send button stays visible after click+retry, MUST report sent=False!
+    hid_stuck = _RecordingHid()
+    res_stuck = send_gmail_message(
+        to="dharamsavani40@gmail.com",
+        body="Hello",
+        browser="chrome",
+        hid=hid_stuck,
+        send=True,
+        sleep_fn=lambda _s: None,
+        opener=lambda url, browser=None: {"browser": browser, "url": url},
+        focus_fn=lambda _h: {"focused": True, "is_foreground": True, "title": "Compose Mail"},
+        send_button_finder=lambda **_kw: (216, 880),
+    )
+    assert res_stuck["sent"] is False and res_stuck["verified_sent"] is False
+    assert hid_stuck.events == [("click", (216, 880, "left")), ("click", (216, 880, "left"))]
+
+    # Real color detector unit test (synthetic Gmail blue Send pill + pastel Restore button).
+    from PIL import Image, ImageDraw
+
+    from actions.apps import _find_gmail_send_button_logical
+
+    mock_img = Image.new("RGB", (1280, 720), (255, 255, 255))
+    draw = ImageDraw.Draw(mock_img)
+    # Pastel blue "Restore pages?" popup at top-right (MUST be ignored!)
+    draw.rectangle([1140, 60, 1250, 100], fill=(168, 199, 250))
+    # Gmail saturated blue "Send | ▾" pill at bottom-left.
+    draw.rectangle([120, 660, 220, 695], fill=(40, 107, 214))
+    xy = _find_gmail_send_button_logical(image=mock_img, screen_size=(1280, 720))
+    assert xy is not None
+    # Lands on "Send" left side (~155), NOT on the dropdown arrow (~210) or Restore popup!
+    assert 130 <= xy[0] <= 175
+    assert 668 <= xy[1] <= 688
+
+    # Draft mode (send=False) opens compose URL and does NOT press Ctrl+Enter.
+    hid_draft = _RecordingHid()
+    res_draft = send_gmail_message(
+        to="dharamsavani40@gmail.com",
+        body="હેલ્લો",
+        hid=hid_draft,
+        send=False,
+        sleep_fn=lambda _s: None,
+        opener=lambda url, browser=None: {"browser": browser, "url": url},
+        focus_fn=lambda _h: {"focused": True, "is_foreground": True, "title": "Gmail"},
+    )
+    assert res_draft["sent"] is False and res_draft["drafted"] is True
+    assert hid_draft.events == []
+    assert "%E0%AA%B9%E0%AB%87%E0%AA%B2%E0%AB%8D%E0%AA%B2%E0%AB%8B" in res_draft["url"]
+
+    # Truthful Invariant I1: if browser focus fails, refuse to click or press keys blindly!
+    hid_nofocus = _RecordingHid()
+    res_nf = send_gmail_message(
+        to="dharamsavani40@gmail.com",
+        body="Hello",
+        hid=hid_nofocus,
+        send=True,
+        sleep_fn=lambda _s: None,
+        opener=lambda url, browser=None: {"browser": browser, "url": url},
+        focus_fn=lambda _h: {"focused": False, "is_foreground": False, "title": "IOIF-Desktop"},
+    )
+    assert res_nf["sent"] is False and res_nf["drafted"] is True
+    assert hid_nofocus.events == []
+
+    # Invalid email and empty send rejected.
+    with pytest.raises(ValueError, match="Invalid recipient"):
+        send_gmail_message(to="not-an-email", body="hi", hid=_RecordingHid())
+    with pytest.raises(ValueError, match="empty email"):
+        send_gmail_message(to="a@b.com", body="   ", subject="", hid=_RecordingHid(), send=True)
+
+    # CapabilityBroker, injection guard, and SessionMemory integration.
+    broker = CapabilityBroker()
+    ro = broker.issue_profile_token(run_id="t", profile=CapabilityProfile.READ_ONLY)
+    assert broker.authorize(ro, "send_gmail_message").allowed is False
+    full = broker.issue_profile_token(run_id="t2", profile=CapabilityProfile.FULL_DESKTOP)
+    assert broker.authorize(full, "send_gmail_message").allowed is True
+    esc, _ = guard_action_against_injection(
+        "send_gmail_message", active_severity=InjectionSeverity.CRITICAL
+    )
+    assert esc is True
+
+    mem = SessionMemory()
+    mem.record_outcome(
+        instruction="open gmail and send the mail to dharamsavani40@gmail.com and send him Hello",
+        steps=[
+            {
+                "status": "act",
+                "backend": "api",
+                "action": "send_gmail_message",
+                "params": {"to": "dharamsavani40@gmail.com", "body": "Hello", "browser": "chrome"},
+                "ok": True,
+                "output": {"sent": True},
+            }
+        ],
+        final_answer="Sent email.",
+    )
+    assert mem.active_site == "gmail"
+    assert mem.last_email_recipient == "dharamsavani40@gmail.com"
+
+    # Follow-up "click send button" routes directly to click_only (no hallucinated "done"!).
+    followup = try_route_fast_action("click send button", acts, session_memory=mem)
+    assert followup is not None and followup.action == "send_gmail_message"
+    assert followup.params["click_only"] is True
+    assert followup.params["to"] == "dharamsavani40@gmail.com"
+
+    # End-to-end LiveAgentLoop fast-path enforces mandatory Invariant I2 approval (0 LLM calls)
+    # AND reports FAILED when Send button stays visible (Invariant I1: No Silent Success!).
+    import actions.apps as apps_mod
+
+    box = tmp_path / "gmail_box"
+    box.mkdir()
+    guard = HostPathGuard(box)
+    hid_loop = _RecordingHid()
+    api = ApiFsBackend(guard, allow_shell=True, allow_apps=True, hid=hid_loop)
+    vis = VisionHidBackend(sandbox=guard, hid=hid_loop, allow_live_input=True)
+    brain = _FailingBrain()
+    approvals: list[tuple[str, RiskTier]] = []
+
+    async def on_approve(
+        action: str, thought: str, params: dict[str, object], risk: RiskTier
+    ) -> bool:
+        del thought, params
+        approvals.append((action, risk))
+        return True
+
+    loop = LiveAgentLoop(
+        provider=brain,
+        router=HybridRouter([api, vis]),
+        sandbox=guard,
+        available_actions=acts,
+        trace_dir=tmp_path / "runs",
+        on_approve=on_approve,
+    )
+    loop_seq = iter([(216, 880), None])
+    with (
+        patch.object(
+            apps_mod,
+            "open_url",
+            return_value={"url": "https://mail.google.com", "browser": "chrome", "opened": True},
+        ),
+        patch.object(
+            apps_mod,
+            "_focus_opened_window",
+            return_value={"focused": True, "is_foreground": True, "title": "Compose Mail"},
+        ),
+        patch.object(
+            apps_mod,
+            "_find_gmail_send_button_logical",
+            side_effect=lambda **_kw: next(loop_seq),
+        ),
+        patch.object(apps_mod.time, "sleep", return_value=None),
+    ):
+        out = await loop.run(
+            "open gmail and send the mail to dharamsavani40@gmail.com and send him Hello"
+        )
+    assert out.final_state == IOIFState.VERIFIED
+    assert brain.calls == 0
+    assert approvals == [("send_gmail_message", RiskTier.IRREVERSIBLE)]
+    assert hid_loop.events == [("click", (216, 880, "left"))]
+    assert "verified" in out.final_answer.lower()
+
+    # When Send button remains visible, LiveAgentLoop MUST report FAILED (not VERIFIED!).
+    with (
+        patch.object(
+            apps_mod,
+            "open_url",
+            return_value={"url": "https://mail.google.com", "browser": "chrome", "opened": True},
+        ),
+        patch.object(
+            apps_mod,
+            "_focus_opened_window",
+            return_value={"focused": True, "is_foreground": True, "title": "Compose Mail"},
+        ),
+        patch.object(apps_mod, "_find_gmail_send_button_logical", return_value=(216, 880)),
+        patch.object(apps_mod.time, "sleep", return_value=None),
+    ):
+        out_fail = await loop.run(
+            "open gmail and send the mail to dharamsavani40@gmail.com and send him Hello"
+        )
+    assert out_fail.final_state == IOIFState.FAILED
+    assert "NOT CONFIRMED SENT" in out_fail.final_answer
+
+
+def test_download_image_routing_ssrf_magic_bytes_and_save(tmp_path: Path) -> None:
+    import pytest
+
+    from actions.apps import (
+        _detect_image_format,
+        _is_safe_public_url,
+        download_image,
+    )
+    from safety.capabilities import CapabilityBroker, CapabilityProfile
+
+    acts = _all_actions()
+
+    # Exact user phrasing from screenshot!
+    plan = try_route_fast_action("Download any Spider-Man image from Chrome.", acts)
+    assert plan is not None and plan.action == "download_image"
+    assert plan.params == {"query": "Spider-Man"}
+    assert plan.risk_tier == RiskTier.REVERSIBLE
+
+    plan_dl = try_route_fast_action("save iron man wallpaper to Downloads and open it", acts)
+    assert plan_dl is not None and plan_dl.action == "download_image"
+    assert plan_dl.params == {"query": "iron man", "save_to": "downloads", "open_after": True}
+
+    # Must not hijack pure questions or unrelated downloads.
+    assert try_route_fast_action("how to download any image from chrome", acts) is None
+    assert try_route_fast_action("download python installer", acts) is None
+
+    # SSRF guard blocks localhost, private, link-local, metadata & file:// URLs.
+    assert _is_safe_public_url("file:///C:/Windows/win.ini") is False
+    assert _is_safe_public_url("http://127.0.0.1:8765/api/state") is False
+    assert _is_safe_public_url("http://169.254.169.254/latest/meta-data/") is False
+    assert _is_safe_public_url("http://192.168.1.1/admin.png") is False
+    assert _is_safe_public_url("http://localhost/x.jpg") is False
+    assert _is_safe_public_url("https://8.8.8.8/img.jpg") is True
+
+    # Magic-byte verification rejects HTML disguised as JPEG.
+    assert _detect_image_format(b"<html><body>404 Not Found</body></html>") is None
+    assert _detect_image_format(b"\xff\xd8\xff\xe0" + b"\x00" * 16) == (".jpg", "image/jpeg")
+    assert _detect_image_format(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16) == (".png", "image/png")
+
+    # End-to-end download skips broken HTML candidate and saves real PNG from Bing candidate.
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (240, 180), (200, 30, 30)).save(buf, format="PNG")
+    # Pad PNG metadata chunk? Better: larger gradient so PNG exceeds 5 KB minimum!
+    real_img = Image.effect_noise((220, 220), 64).convert("RGB")
+    buf = BytesIO()
+    real_img.save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+    assert len(png_bytes) > 5120
+
+    fake_bing_html = (
+        "&quot;murl&quot;:&quot;https://bad.example/not_an_image.jpg&quot; "
+        "&quot;murl&quot;:&quot;https://ok.example/spiderman.png&quot;"
+    )
+
+    def fake_bytes(u: str) -> bytes:
+        if "bad.example" in u:
+            return b"<html>403 Forbidden</html>" * 400
+        return png_bytes
+
+    res = download_image(
+        "Spider-Man",
+        save_dir=tmp_path,
+        http_get=lambda _u: fake_bing_html,
+        http_get_bytes=fake_bytes,
+        ssrf_check=lambda _u: True,
+    )
+    assert res["downloaded"] is True
+    assert res["source"] == "bing_images"
+    assert res["file_name"] == "spider_man.png"
+    assert res["width"] == 220 and res["height"] == 220
+    assert (tmp_path / "spider_man.png").read_bytes() == png_bytes
+
+    # Unique naming prevents silent overwrite on second download.
+    res2 = download_image(
+        "Spider-Man",
+        save_dir=tmp_path,
+        http_get=lambda _u: fake_bing_html,
+        http_get_bytes=fake_bytes,
+        ssrf_check=lambda _u: True,
+    )
+    assert res2["file_name"] == "spider_man_2.png"
+
+    # CapabilityBroker denies READ_ONLY token.
+    broker = CapabilityBroker()
+    ro = broker.issue_profile_token(run_id="r", profile=CapabilityProfile.READ_ONLY)
+    assert broker.authorize(ro, "download_image").allowed is False
+    sb = broker.issue_profile_token(run_id="s", profile=CapabilityProfile.SANDBOX_AGENT)
+    assert broker.authorize(sb, "download_image").allowed is True
+
+    # Invalid/missing candidates raise clearly.
+    with pytest.raises(LookupError):
+        download_image("xyzzy", save_dir=tmp_path, http_get=lambda _u: "{}")
+
+
+async def test_set_wallpaper_and_run_command_nonzero_exit_invariant_i1(tmp_path: Path) -> None:
+    import pytest
+
+    from actions.apps import set_wallpaper
+    from ioif.memory import SessionMemory
+    from safety.capabilities import CapabilityBroker, CapabilityProfile
+
+    # 1) Systemic fix: run_command non-zero exit code MUST return ok=False (never ok=True!).
+    guard = HostPathGuard(tmp_path)
+    api = ApiFsBackend(guard, allow_shell=True, allow_apps=True)
+    fail_res = await api.execute(
+        "run_command", {"command": "exit 7", "shell": "cmd", "cwd": str(tmp_path)}
+    )
+    assert fail_res.ok is False
+    assert fail_res.data["returncode"] == 7
+    assert "code 7" in (fail_res.error or "")
+
+    # 2) Fast-router resolves "now make this image as desktop wallpaper" even after open youtube!
+    mem = SessionMemory()
+    mem.last_file_path = "spider_man.jpg"
+    mem.active_site = "youtube"
+    acts = _all_actions()
+    plan = try_route_fast_action(
+        "now make this image as desktop wallpaper", acts, session_memory=mem
+    )
+    assert plan is not None and plan.action == "set_wallpaper"
+    assert plan.params == {"path": "spider_man.jpg", "style": "fill"}
+    assert plan.risk_tier == RiskTier.REVERSIBLE
+
+    # 3) Native Win32 set_wallpaper verifies registry readback (Invariant I1) & converts .webp.
+    jpg = tmp_path / "spider_man.jpg"
+    jpg.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 32)
+    applied: list[str] = []
+    reg_calls: list[tuple[str, str, str]] = []
+    res = set_wallpaper(
+        jpg,
+        style="fill",
+        reg_write_fn=lambda p, s, t: reg_calls.append((p, s, t)),
+        spi_fn=lambda p: (applied.append(p), True)[1],
+        reg_read_fn=lambda: str(jpg.resolve()),
+    )
+    assert res["applied"] is True and res["verified"] is True
+    assert res["method"] == "win32_system_parameters_info_w"
+    assert applied == [str(jpg.resolve())]
+    assert reg_calls == [(str(jpg.resolve()), "10", "0")]
+
+    # Mismatched registry readback MUST raise (never silently claim verified!).
+    with pytest.raises(RuntimeError, match="mismatch"):
+        set_wallpaper(
+            jpg,
+            reg_write_fn=lambda *_a: None,
+            spi_fn=lambda _p: True,
+            reg_read_fn=lambda: r"C:\Windows\Web\Wallpaper\Windows\img0.jpg",
+        )
+
+    # .webp gets converted cleanly to .wallpaper.jpg.
+    from PIL import Image
+
+    webp = tmp_path / "hero.webp"
+    Image.new("RGB", (64, 64), (10, 40, 200)).save(webp, format="WEBP")
+    res_w = set_wallpaper(
+        webp,
+        reg_write_fn=lambda *_a: None,
+        spi_fn=lambda _p: True,
+        reg_read_fn=lambda: str(webp.resolve().with_suffix(".wallpaper.jpg")),
+    )
+    assert res_w["converted"] is True and res_w["path"].endswith(".wallpaper.jpg")
+
+    # CapabilityBroker denies READ_ONLY token.
+    broker = CapabilityBroker()
+    ro = broker.issue_profile_token(run_id="r", profile=CapabilityProfile.READ_ONLY)
+    assert broker.authorize(ro, "set_wallpaper").allowed is False
+
+
+def test_active_chat_reuse_whatsapp_youtube_and_gmail_followups() -> None:
+    import actions.apps as apps_mod
+    from ioif.memory import SessionMemory
+
+    acts = _all_actions()
+
+    # 1) WhatsApp active-chat reuse skips Ctrl+N and contact search completely!
+    hid = _RecordingHid()
+    with (
+        patch.object(
+            apps_mod,
+            "_find_whatsapp_window",
+            return_value={"hwnd": 99, "pid": 88, "title": "WhatsApp"},
+        ),
+        patch.object(
+            apps_mod,
+            "focus_window",
+            side_effect=lambda title, hwnd=None: {"focused": True, "title": title, "hwnd": hwnd},
+        ),
+    ):
+        res = apps_mod.send_whatsapp_message(
+            contact="Yash Rathod",
+            message="ha aem j to kav chu",
+            hid=hid,
+            send=True,
+            reuse_chat=True,
+            sleep_fn=lambda _s: None,
+        )
+    assert res["reused_chat"] is True
+    assert res["method"] == "whatsapp_active_chat_direct"
+    # Zero Ctrl+N, zero contact typing, zero Down arrow!
+    assert hid.events == [("type", "ha aem j to kav chu"), ("hotkey", ("enter",))]
+
+    # 2) Fast-router maps "say ha aem j to kav chu" -> direct active-chat send (I2 still enforced!).
+    mem = SessionMemory()
+    mem.active_app = "whatsapp"
+    mem.last_whatsapp_contact = "Yash Rathod"
+    p1 = try_route_fast_action("say ha aem j to kav chu", acts, session_memory=mem)
+    assert p1 is not None and p1.action == "send_whatsapp_message"
+    assert p1.params == {
+        "contact": "Yash Rathod",
+        "message": "ha aem j to kav chu",
+        "send": True,
+        "reuse_chat": True,
+    }
+    assert p1.risk_tier == RiskTier.IRREVERSIBLE
+
+    # Explicit same contact also sets reuse_chat=True.
+    p2 = try_route_fast_action("send ha to Yash Rathod on whatsapp", acts, session_memory=mem)
+    assert p2 is not None and p2.params.get("reuse_chat") is True
+
+    # Different contact MUST NOT set reuse_chat=True (must search the new contact!).
+    p3 = try_route_fast_action("send hi to Dharm on whatsapp", acts, session_memory=mem)
+    assert p3 is not None and not p3.params.get("reuse_chat")
+
+    # Exact regression cases from user's screenshots!
+    p_dharma = try_route_fast_action("Say hello to Dharma.", acts, session_memory=mem)
+    assert p_dharma is not None and p_dharma.action == "send_whatsapp_message"
+    assert p_dharma.params == {"contact": "Dharma", "message": "hello", "send": True}
+    assert not p_dharma.params.get("reuse_chat")
+
+    p_dharm_wa = try_route_fast_action(
+        "say hii to dharm on whatsapp", acts, session_memory=mem
+    )
+    assert p_dharm_wa is not None and p_dharm_wa.action == "send_whatsapp_message"
+    assert p_dharm_wa.params == {"contact": "dharm", "message": "hii", "send": True}
+    assert not p_dharm_wa.params.get("reuse_chat")
+
+    p_same_yash = try_route_fast_action("say ha hal byy", acts, session_memory=mem)
+    assert p_same_yash is not None and p_same_yash.params == {
+        "contact": "Yash Rathod",
+        "message": "ha hal byy",
+        "send": True,
+        "reuse_chat": True,
+    }
+
+    # 3) YouTube follow-up search automatically sets same_tab=True (no duplicate tabs!).
+    mem_yt = SessionMemory()
+    mem_yt.active_site = "youtube"
+    mem_yt.active_browser = "chrome"
+    yt_f = try_route_fast_action("search tmkoc", acts, session_memory=mem_yt)
+    assert yt_f is not None and yt_f.action == "search_web"
+    assert yt_f.params["site"] == "youtube"
+    assert yt_f.params["same_tab"] is True
+
+    # 4) Gmail follow-up reuses last_email_recipient without re-typing!
+    mem_gm = SessionMemory()
+    mem_gm.active_site = "gmail"
+    mem_gm.active_browser = "chrome"
+    mem_gm.last_email_recipient = "dharamsavani40@gmail.com"
+    gm_f = try_route_fast_action("send another email saying Thanks!", acts, session_memory=mem_gm)
+    assert gm_f is not None and gm_f.action == "send_gmail_message"
+    assert gm_f.params["to"] == "dharamsavani40@gmail.com"
+    assert gm_f.params["body"] == "Thanks"
+    assert gm_f.risk_tier == RiskTier.IRREVERSIBLE

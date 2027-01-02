@@ -9,6 +9,7 @@ build/
 venv/
 .env
 .env.*
+*.dpapi.json
 *.pem
 *.key
 *.pfx
@@ -29,3 +30,6 @@ chat_history/
 *.log
 docs/IOIF_SUMMARY_GUJARATI.html
 *.pdf
+desktop-ui/node_modules/
+desktop-ui/dist/
+desktop-ui/src-tauri/target/

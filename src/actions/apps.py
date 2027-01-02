@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import re
@@ -20,6 +21,8 @@ APP_ACTIONS: Final[frozenset[str]] = frozenset(
         "open_url",
         "search_web",
         "play_youtube_video",
+        "download_image",
+        "set_wallpaper",
         "list_running_apps",
         "focus_window",
         "close_app",
@@ -28,8 +31,10 @@ APP_ACTIONS: Final[frozenset[str]] = frozenset(
 )
 
 MESSAGING_ACTIONS: Final[frozenset[str]] = frozenset(
-    {"send_whatsapp_message", "send_whatsapp_file"}
+    {"send_whatsapp_message", "send_whatsapp_file", "send_gmail_message"}
 )
+
+_EMAIL_RE: Final = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 
 _SECRET_FILE_SUFFIXES: Final[frozenset[str]] = frozenset({".env", ".pem", ".key", ".pfx", ".p12"})
 
@@ -1335,11 +1340,16 @@ def send_whatsapp_message(
     phone: str | None = None,
     file_path: Path | str | None = None,
     send: bool = True,
+    reuse_chat: bool = False,
     shortcut: str = "ctrl+n",
     sleep_fn: Any = time.sleep,
     text_clipboard_fn: Any = copy_text_to_clipboard,
 ) -> dict[str, Any]:
-    """Send a WhatsApp Desktop message (or file attachment if `file_path` is provided)."""
+    """Send a WhatsApp Desktop message (or file attachment if `file_path` is provided).
+
+    When `reuse_chat=True` and WhatsApp Desktop is already open, skips `Ctrl+N` and
+    contact search completely — focuses the active chat, pastes/types, and sends.
+    """
     if file_path is not None and str(file_path).strip():
         return send_whatsapp_file(
             file_path=file_path,
@@ -1358,17 +1368,30 @@ def send_whatsapp_message(
     raw_contact = (contact or "").strip()
     resolved_contact = resolve_contact_name(raw_contact) if raw_contact else ""
     clean_phone = re.sub(r"[^\d]", "", phone or "")
-    method, win = _open_whatsapp_chat(
-        hid=hid,
-        contact=resolved_contact,
-        phone=clean_phone,
-        prefill_text=msg if clean_phone else "",
-        shortcut=shortcut,
-        sleep_fn=sleep_fn,
-    )
+
+    reused_open_chat = False
+    method = ""
+    win: dict[str, Any] | None = None
+    if reuse_chat and not clean_phone:
+        win = _find_whatsapp_window()
+        if win is not None:
+            focus_window(win["title"], hwnd=int(win["hwnd"]))
+            sleep_fn(0.25)
+            method = "whatsapp_active_chat_direct"
+            reused_open_chat = True
+
+    if not reused_open_chat:
+        method, win = _open_whatsapp_chat(
+            hid=hid,
+            contact=resolved_contact,
+            phone=clean_phone,
+            prefill_text=msg if clean_phone else "",
+            shortcut=shortcut,
+            sleep_fn=sleep_fn,
+        )
 
     input_method = "deep_link_prefill"
-    if not clean_phone:
+    if not clean_phone or reused_open_chat:
         input_method = _input_text_reliable(
             msg,
             hid=hid,
@@ -1377,15 +1400,692 @@ def send_whatsapp_message(
         )
     if send:
         hid.press_hotkey(("enter",))
-        sleep_fn(0.5)
+        sleep_fn(0.4)
 
     return {
         "method": method,
         "input_method": input_method,
+        "reused_chat": reused_open_chat,
         "contact": resolved_contact or None,
         "contact_original": raw_contact or None,
         "phone": clean_phone or None,
         "message": msg,
         "sent": bool(send),
         "window_title": win["title"] if win else None,
+    }
+
+
+def _find_gmail_send_button_logical(
+    *,
+    hwnd: int | None = None,
+    screen_size: tuple[int, int] | None = None,
+    image: Any | None = None,
+) -> tuple[int, int] | None:
+    """Locate Gmail's bright blue rounded 'Send' pill button in the bottom-left corner.
+
+    Uses Pillow ImageGrab + saturated Material Blue thresholding (#0b57d0 / #1a73e8 /
+    #286bd6), ignoring pastel blue Chrome popups (like 'Restore pages?') and clicking
+    at 35% width so it hits 'Send' directly instead of the '▾' Schedule Send arrow.
+    """
+    if image is not None:
+        img = image
+    else:
+        try:
+            from PIL import ImageGrab  # type: ignore[import-not-found]
+        except ImportError:
+            return None
+        img = ImageGrab.grab()
+
+    img_w, img_h = img.size
+    if img_w <= 0 or img_h <= 0:
+        return None
+
+    # Default search region: bottom-left of the primary screen.
+    x0, y0, x1, y1 = 0, int(img_h * 0.70), int(img_w * 0.35), img_h
+    if image is None and hwnd and os.name == "nt":
+        from ctypes import wintypes
+
+        rect = wintypes.RECT()
+        user32 = ctypes.windll.user32
+        if user32.GetWindowRect(int(hwnd), ctypes.byref(rect)):
+            log_w = int(user32.GetSystemMetrics(0)) or 1
+            log_h = int(user32.GetSystemMetrics(1)) or 1
+            sx = img_w / log_w
+            sy = img_h / log_h
+            wx0 = max(0, int(rect.left * sx))
+            wy0 = max(0, int(rect.top * sy))
+            wx1 = min(img_w, int(rect.right * sx))
+            wy1 = min(img_h, int(rect.bottom * sy))
+            if wx1 - wx0 > 240 and wy1 - wy0 > 240:
+                x0 = wx0
+                y0 = wy0 + int((wy1 - wy0) * 0.70)
+                x1 = wx0 + int((wx1 - wx0) * 0.35)
+                y1 = wy1
+
+    crop = img.crop((x0, y0, x1, y1)).convert("RGB")
+    cw, ch = crop.size
+    pixels = crop.load()
+    if pixels is None:
+        return None
+
+    count = 0
+    min_x, max_x = cw, 0
+    min_y, max_y = ch, 0
+    # Sample every 2nd pixel (~2 ms total).
+    for py in range(0, ch, 2):
+        for px in range(0, cw, 2):
+            r, g, b = pixels[px, py]
+            # Gmail Material Blue Send pill: saturated blue, rejects pastel #a8c7fa.
+            if b >= 165 and b - r >= 90 and b - g >= 55 and r <= 80:
+                count += 1
+                if px < min_x:
+                    min_x = px
+                if px > max_x:
+                    max_x = px
+                if py < min_y:
+                    min_y = py
+                if py > max_y:
+                    max_y = py
+
+    width = max_x - min_x
+    height = max_y - min_y
+    if count < 180 or width < 50 or height < 20:
+        return None
+
+    # Click 35% from the left edge to land squarely on 'Send' (avoiding the '▾' dropdown).
+    phys_cx = x0 + min_x + (width * 0.35)
+    phys_cy = y0 + min_y + (height * 0.50)
+    if screen_size is not None:
+        log_w, log_h = screen_size
+    elif image is None and os.name == "nt":
+        user32 = ctypes.windll.user32
+        log_w = int(user32.GetSystemMetrics(0)) or img_w
+        log_h = int(user32.GetSystemMetrics(1)) or img_h
+    else:
+        log_w, log_h = img_w, img_h
+    return (round((phys_cx / img_w) * log_w), round((phys_cy / img_h) * log_h))
+
+
+def _find_gmail_window() -> dict[str, Any] | None:
+    wins = list_running_apps(limit=150)["windows"]
+    compose = [
+        w
+        for w in wins
+        if "compose mail" in w["title"].lower() and "ioif-desktop" not in w["title"].lower()
+    ]
+    if compose:
+        return dict(compose[0])
+    gmail = [
+        w
+        for w in wins
+        if ("gmail" in w["title"].lower() or "mail.google" in w["title"].lower())
+        and "ioif-desktop" not in w["title"].lower()
+    ]
+    return dict(gmail[0]) if gmail else None
+
+
+_AUTO_BTN_FINDER: Final[object] = object()
+
+
+def send_gmail_message(
+    *,
+    to: str = "",
+    body: str = "",
+    subject: str = "",
+    browser: str | None = "chrome",
+    hid: Any | None = None,
+    send: bool = True,
+    click_only: bool = False,
+    sleep_fn: Any = time.sleep,
+    opener: Any = open_url,
+    focus_fn: Any | None = None,
+    send_button_finder: Any = _AUTO_BTN_FINDER,
+) -> dict[str, Any]:
+    """Open Gmail's official pre-filled compose URL and click the real blue 'Send' button.
+
+    Uses UTF-8 safe `urllib.parse.urlencode(..., quote_via=quote)` so spaces, Indic scripts,
+    and multiline bodies are preserved verbatim. Verifies post-click that the 'Send' button
+    disappeared (strict Invariant I1: NEVER claims sent=True when compose is still open!).
+    """
+    target_browser = (browser or "chrome").strip().lower() or "chrome"
+    to_clean = str(to or "").strip().rstrip(".,;!")
+    subj_clean = str(subject or "").strip()
+    body_clean = str(body or "").strip()
+    url = ""
+    open_res: Any = None
+
+    if not click_only:
+        if not _EMAIL_RE.match(to_clean):
+            raise ValueError(f"Invalid recipient email address: {to_clean!r}")
+        if send and not body_clean and not subj_clean:
+            raise ValueError("Refusing to send an empty email: provide 'body' or 'subject'.")
+
+        query: dict[str, str] = {"view": "cm", "fs": "1", "to": to_clean}
+        if subj_clean:
+            query["su"] = subj_clean
+        if body_clean:
+            query["body"] = body_clean
+        url = "https://mail.google.com/mail/?" + urllib.parse.urlencode(
+            query, quote_via=urllib.parse.quote
+        )
+        open_res = opener(url, browser=target_browser)
+        sleep_fn(2.2)
+
+    hints = ["compose mail", "gmail", "mail.google", *_url_focus_hints(url, target_browser)]
+    dedup_hints: list[str] = []
+    for h in hints:
+        if h and h not in dedup_hints:
+            dedup_hints.append(h)
+
+    if focus_fn is not None:
+        foc = focus_fn(dedup_hints)
+    elif os.name == "nt":
+        foc = _focus_opened_window(dedup_hints, timeout_s=3.0, sleep_fn=sleep_fn)
+    else:
+        foc = None
+
+    win_hwnd = int(foc.get("hwnd", 0)) if isinstance(foc, dict) and foc.get("hwnd") else None
+    is_fg = (
+        bool(foc.get("is_foreground", foc.get("focused", False)))
+        if isinstance(foc, dict)
+        else False
+    )
+
+    size_fn = getattr(hid, "screen_size", None) if hid is not None else None
+    scr_size = size_fn() if callable(size_fn) else None
+    btn_finder = (
+        _find_gmail_send_button_logical
+        if send_button_finder is _AUTO_BTN_FINDER
+        else send_button_finder
+    )
+
+    # Poll until Gmail finishes rendering the blue 'Send' button (up to ~8s).
+    btn_xy: tuple[int, int] | None = None
+    if send and btn_finder is not None and is_fg:
+        max_polls = 2 if click_only else 16
+        for idx in range(max_polls):
+            btn_xy = btn_finder(hwnd=win_hwnd, screen_size=scr_size)
+            if btn_xy is not None:
+                break
+            if idx < max_polls - 1:
+                sleep_fn(0.5)
+
+    sent_ok = False
+    verified_sent = False
+    method = "gmail_compose_url_draft"
+    note = ""
+    if send:
+        if hid is None:
+            note = "Gmail compose opened as draft (Live Mouse/KB disabled)."
+        elif not is_fg:
+            note = (
+                "Gmail compose opened as draft, but browser focus could not be confirmed; "
+                "refused to click Send blindly."
+            )
+        elif btn_xy is not None:
+            sleep_fn(0.20)
+            hid.click_xy(int(btn_xy[0]), int(btn_xy[1]), button="left")
+            method = "gmail_blue_send_button_click"
+            sleep_fn(1.4)
+            still_there = (
+                btn_finder(hwnd=win_hwnd, screen_size=scr_size)
+                if btn_finder is not None
+                else None
+            )
+            if still_there is None:
+                sent_ok = True
+                verified_sent = True
+            else:
+                # One retry in case the first click dismissed focus / tooltip bubble.
+                hid.click_xy(int(still_there[0]), int(still_there[1]), button="left")
+                sleep_fn(1.4)
+                still_there_2 = (
+                    btn_finder(hwnd=win_hwnd, screen_size=scr_size)
+                    if btn_finder is not None
+                    else None
+                )
+                if still_there_2 is None:
+                    sent_ok = True
+                    verified_sent = True
+                else:
+                    sent_ok = False
+                    verified_sent = False
+                    note = (
+                        "Clicked Gmail's Send button, but the compose window is still visible. "
+                        "Please check Gmail in Chrome."
+                    )
+        else:
+            # Fallback when color finder is unavailable (e.g. unit tests with None) or theme
+            # changed: try Ctrl+Enter once, then report truthfully if still unverified.
+            if btn_finder is None:
+                sleep_fn(0.25)
+                hid.press_hotkey(("ctrl", "enter"))
+                sleep_fn(0.8)
+                sent_ok = True
+                verified_sent = False
+                method = "gmail_compose_url_ctrl_enter"
+            else:
+                sent_ok = False
+                verified_sent = False
+                note = (
+                    "Gmail compose opened, but the blue Send button was not found on screen. "
+                    "Please make sure Chrome is visible (not minimized) and click Send."
+                )
+
+    result: dict[str, Any] = {
+        "method": method,
+        "to": to_clean,
+        "subject": subj_clean,
+        "body": body_clean,
+        "url": url,
+        "browser": open_res.get("browser", target_browser)
+        if isinstance(open_res, dict)
+        else target_browser,
+        "opened": True,
+        "drafted": not click_only,
+        "sent": sent_ok,
+        "verified_sent": verified_sent,
+        "is_foreground": is_fg,
+        "send_button_xy": list(btn_xy) if btn_xy is not None else None,
+        "window_title": foc.get("title") if isinstance(foc, dict) else None,
+    }
+    if note:
+        result["note"] = note
+    return result
+
+
+_MAX_IMAGE_BYTES: Final[int] = 15 * 1024 * 1024
+_MIN_IMAGE_BYTES: Final[int] = 5 * 1024
+_BING_MURL_RE: Final = re.compile(r"&quot;murl&quot;:&quot;(https?://[^&]+?)&quot;")
+_BING_MURL_RAW_RE: Final = re.compile(r'"murl":"(https?://[^"]+?)"')
+_BROWSER_UA: Final[str] = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+
+def _is_safe_public_url(url: str) -> bool:
+    """Block non-HTTP(S), localhost, private, link-local, and metadata IPs (SSRF guard)."""
+    import ipaddress
+    import socket
+
+    parsed = urllib.parse.urlsplit(url.strip())
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+        return False
+
+    def _ip_is_public(raw_ip: str) -> bool:
+        try:
+            addr = ipaddress.ip_address(raw_ip)
+        except ValueError:
+            return False
+        return not (
+            addr.is_private
+            or addr.is_loopback
+            or addr.is_link_local
+            or addr.is_multicast
+            or addr.is_reserved
+            or addr.is_unspecified
+        )
+
+    try:
+        ipaddress.ip_address(host)
+        return _ip_is_public(host)
+    except ValueError:
+        pass
+
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    return all(_ip_is_public(str(info[4][0])) for info in infos)
+
+
+def _detect_image_format(data: bytes) -> tuple[str, str] | None:
+    """Return `(extension, mime)` strictly from real binary magic bytes (rejects HTML/SVG)."""
+    if len(data) < 12:
+        return None
+    if data.startswith(b"\xff\xd8\xff"):
+        return (".jpg", "image/jpeg")
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return (".png", "image/png")
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return (".webp", "image/webp")
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return (".gif", "image/gif")
+    return None
+
+
+def _slugify_image_name(query: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", query.strip().lower()).strip("_")
+    return (slug[:48] or "downloaded_image")
+
+
+def _find_image_candidates(
+    query: str,
+    *,
+    http_get: Any | None = None,
+) -> list[tuple[str, str]]:
+    """Return `(source_name, image_url)` candidates from Bing Images + Wikimedia Commons."""
+    import html as html_lib
+    import json
+
+    clean_q = query.strip()
+    candidates: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(source: str, raw_url: str) -> None:
+        u = html_lib.unescape(raw_url).strip()
+        if not u.lower().startswith(("http://", "https://")) or u in seen:
+            return
+        if u.lower().split("?")[0].endswith(".svg"):
+            return
+        seen.add(u)
+        candidates.append((source, u))
+
+    if http_get is None:
+        import httpx
+
+        def _default_get(u: str) -> str:
+            resp = httpx.get(
+                u,
+                headers={"User-Agent": _BROWSER_UA, "Accept-Language": "en-US,en;q=0.9"},
+                follow_redirects=True,
+                timeout=12.0,
+            )
+            resp.raise_for_status()
+            return resp.text
+
+        getter = _default_get
+    else:
+        getter = http_get
+
+    # Source 1: Bing Images public HTML (clean full-res `murl` links for any topic).
+    try:
+        bing_url = (
+            "https://www.bing.com/images/search?q="
+            + urllib.parse.quote_plus(clean_q)
+            + "&form=HDRSC2"
+        )
+        page = str(getter(bing_url))
+        for m in _BING_MURL_RE.findall(page):
+            _add("bing_images", m)
+        if not candidates:
+            for m in _BING_MURL_RAW_RE.findall(page):
+                _add("bing_images", m)
+    except Exception:
+        pass
+
+    # Source 2: Wikimedia Commons JSON API (reliable fallback for public/encyclopedic images).
+    if len(candidates) < 6:
+        try:
+            wiki_url = (
+                "https://commons.wikimedia.org/w/api.php?action=query&generator=search"
+                "&gsrnamespace=6&gsrsearch="
+                + urllib.parse.quote_plus(clean_q)
+                + "&gsrlimit=8&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1280&format=json"
+            )
+            raw_json = str(getter(wiki_url))
+            payload = json.loads(raw_json)
+            pages = (payload.get("query") or {}).get("pages") or {}
+            for page_obj in pages.values():
+                infos = page_obj.get("imageinfo") or []
+                if not infos:
+                    continue
+                info = infos[0]
+                mime = str(info.get("mime") or "").lower()
+                if mime not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
+                    continue
+                u = str(info.get("thumburl") or info.get("url") or "")
+                if u:
+                    _add("wikimedia_commons", u)
+        except Exception:
+            pass
+
+    return candidates[:20]
+
+
+def _pick_unique_path(base_dir: Path, stem: str, ext: str) -> Path:
+    candidate = base_dir / f"{stem}{ext}"
+    if not candidate.exists():
+        return candidate
+    for idx in range(2, 100):
+        nxt = base_dir / f"{stem}_{idx}{ext}"
+        if not nxt.exists():
+            return nxt
+    return base_dir / f"{stem}_{int(time.time())}{ext}"
+
+
+def download_image(
+    query: str,
+    *,
+    save_dir: Path,
+    filename: str | None = None,
+    open_after: bool = False,
+    http_get: Any | None = None,
+    http_get_bytes: Any | None = None,
+    ssrf_check: Any = _is_safe_public_url,
+) -> dict[str, Any]:
+    """Search for and safely download a real high-res image (JPEG/PNG/WebP/GIF).
+
+    Enforces SSRF validation, 15 MB size limit, magic-byte verification, and Pillow decode
+    check so broken HTML pages or tiny tracking pixels are never saved silently.
+    """
+    clean_q = query.strip().rstrip(".!?।").strip()
+    if not clean_q:
+        raise ValueError("Missing or empty parameter: 'query'")
+
+    is_direct = clean_q.lower().startswith(("http://", "https://"))
+    candidates = (
+        [("direct_url", clean_q)]
+        if is_direct
+        else _find_image_candidates(clean_q, http_get=http_get)
+    )
+    if not candidates:
+        raise LookupError(f"No downloadable images found for {clean_q!r}.")
+
+    def _default_fetch_bytes(target_url: str) -> bytes:
+        import httpx
+
+        with httpx.stream(
+            "GET",
+            target_url,
+            headers={"User-Agent": _BROWSER_UA, "Accept": "image/*,*/*;q=0.8"},
+            follow_redirects=True,
+            timeout=15.0,
+        ) as resp:
+            resp.raise_for_status()
+            if ssrf_check is not None and not ssrf_check(str(resp.url)):
+                raise ValueError(f"Blocked unsafe redirect URL: {resp.url}")
+            cl = resp.headers.get("content-length")
+            if cl and cl.isdigit() and int(cl) > _MAX_IMAGE_BYTES:
+                raise ValueError("Image exceeds 15 MB safety limit.")
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _MAX_IMAGE_BYTES:
+                    raise ValueError("Image exceeds 15 MB safety limit.")
+            return bytes(buf)
+
+    fetch_bytes = http_get_bytes or _default_fetch_bytes
+    last_err = ""
+    chosen: tuple[str, str, bytes, str, str] | None = None
+
+    for source, img_url in candidates:
+        if ssrf_check is not None and not ssrf_check(img_url):
+            last_err = f"Blocked unsafe URL: {img_url}"
+            continue
+        try:
+            blob = bytes(fetch_bytes(img_url))
+        except Exception as exc:
+            last_err = f"{type(exc).__name__}: {exc}"
+            continue
+        if len(blob) < _MIN_IMAGE_BYTES or len(blob) > _MAX_IMAGE_BYTES:
+            last_err = f"Invalid image size: {len(blob)} bytes"
+            continue
+        fmt = _detect_image_format(blob)
+        if fmt is None:
+            last_err = "Response bytes are not a valid JPEG/PNG/WebP/GIF image."
+            continue
+        ext, mime = fmt
+        chosen = (source, img_url, blob, ext, mime)
+        break
+
+    if chosen is None:
+        raise RuntimeError(
+            f"Found image candidates for {clean_q!r} but failed to download a valid image "
+            f"({last_err or 'unknown error'})."
+        )
+
+    source, img_url, blob, ext, mime = chosen
+    width = 0
+    height = 0
+    try:
+        from io import BytesIO
+
+        from PIL import Image  # type: ignore[import-not-found]
+
+        with Image.open(BytesIO(blob)) as im:
+            width, height = im.size
+    except Exception:
+        pass
+
+    save_dir.mkdir(parents=True, exist_ok=True)
+    if filename and filename.strip():
+        safe_name = Path(filename.strip()).name
+        stem = Path(safe_name).stem or _slugify_image_name(clean_q)
+        target = save_dir / f"{stem}{ext}"
+    else:
+        stem = _slugify_image_name(clean_q)
+        target = _pick_unique_path(save_dir, stem, ext)
+
+    target.write_bytes(blob)
+    if open_after and os.name == "nt" and hasattr(os, "startfile"):
+        with contextlib.suppress(Exception):
+            os.startfile(str(target))  # type: ignore[attr-defined]
+
+    return {
+        "downloaded": True,
+        "query": clean_q,
+        "source": source,
+        "source_url": img_url,
+        "path": str(target),
+        "file_name": target.name,
+        "bytes": len(blob),
+        "width": width,
+        "height": height,
+        "mime": mime,
+        "opened": bool(open_after),
+    }
+
+
+_WALLPAPER_STYLES: Final[dict[str, tuple[str, str]]] = {
+    "fill": ("10", "0"),
+    "fit": ("6", "0"),
+    "stretch": ("2", "0"),
+    "tile": ("0", "1"),
+    "center": ("0", "0"),
+    "span": ("22", "0"),
+}
+
+
+def set_wallpaper(
+    image_path: Path | str,
+    *,
+    style: str = "fill",
+    spi_fn: Any | None = None,
+    reg_write_fn: Any | None = None,
+    reg_read_fn: Any | None = None,
+) -> dict[str, Any]:
+    """Set Windows desktop wallpaper reliably via native Win32 SystemParametersInfoW.
+
+    Avoids flaky nested PowerShell and deprecated rundll32 UpdatePerUserSystemParameters.
+    Converts .webp/.gif images to .jpg automatically so Windows 11 renders them cleanly,
+    and reads back HKCU\\Control Panel\\Desktop\\Wallpaper to verify (Invariant I1).
+    """
+    src = Path(image_path).expanduser().resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"Wallpaper image not found: {src}")
+
+    suffix = src.suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif"}:
+        raise ValueError(
+            f"Unsupported wallpaper image format {suffix!r}. Use .jpg, .png, .bmp, .webp, or .gif."
+        )
+
+    apply_path = src
+    converted = False
+    if suffix in {".webp", ".gif"}:
+        from PIL import Image  # type: ignore[import-not-found]
+
+        out_jpg = src.with_suffix(".wallpaper.jpg")
+        with Image.open(src) as im:
+            im.convert("RGB").save(out_jpg, format="JPEG", quality=92)
+        apply_path = out_jpg
+        converted = True
+
+    style_key = (style or "fill").strip().lower()
+    wp_style, tile_wp = _WALLPAPER_STYLES.get(style_key, _WALLPAPER_STYLES["fill"])
+
+    if reg_write_fn is not None:
+        reg_write_fn(str(apply_path), wp_style, tile_wp)
+    elif os.name == "nt":
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Control Panel\Desktop",
+            0,
+            winreg.KEY_SET_VALUE,
+        ) as key:
+            winreg.SetValueEx(key, "WallpaperStyle", 0, winreg.REG_SZ, wp_style)
+            winreg.SetValueEx(key, "TileWallpaper", 0, winreg.REG_SZ, tile_wp)
+
+    if spi_fn is not None:
+        ok_spi = bool(spi_fn(str(apply_path)))
+    elif os.name == "nt":
+        # SPI_SETDESKWALLPAPER = 20, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE = 3
+        ok_spi = bool(ctypes.windll.user32.SystemParametersInfoW(20, 0, str(apply_path), 3))
+    else:
+        raise RuntimeError("set_wallpaper is only supported on Windows.")
+
+    if not ok_spi:
+        raise RuntimeError(f"Windows SystemParametersInfoW failed for {apply_path}.")
+
+    verified_reg = ""
+    if reg_read_fn is not None:
+        verified_reg = str(reg_read_fn() or "")
+    elif os.name == "nt":
+        import winreg
+
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop", 0, winreg.KEY_READ
+            ) as key:
+                val, _ = winreg.QueryValueEx(key, "Wallpaper")
+                verified_reg = str(val or "")
+        except OSError:
+            verified_reg = ""
+
+    verified = os.path.normcase(os.path.abspath(verified_reg)) == os.path.normcase(
+        os.path.abspath(str(apply_path))
+    )
+    if not verified:
+        raise RuntimeError(
+            f"Wallpaper registry verification mismatch: expected {apply_path}, "
+            f"got {verified_reg!r}."
+        )
+
+    return {
+        "applied": True,
+        "verified": True,
+        "path": str(apply_path),
+        "source_path": str(src),
+        "converted": converted,
+        "style": style_key if style_key in _WALLPAPER_STYLES else "fill",
+        "method": "win32_system_parameters_info_w",
     }

@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hmac
 import json
 import os
+import secrets
 import tempfile
 import threading
 import time
 import urllib.parse
 from dataclasses import dataclass, field
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -59,9 +62,14 @@ from providers.openai_provider import OpenAIProvider
 from router.hybrid import HybridRouter
 from router.profiler import LatencyProfiler
 from safety.capabilities import Capability, CapabilityBroker, CapabilityToken
+from safety.dpapi_vault import DpapiSecretVault, is_dpapi_available
 from safety.sandbox import HostPathGuard, SandboxGuard
 
 _WEB_UI_PATH = Path(__file__).with_name("web_ui.html")
+_DESKTOP_DIST_DIR = Path(__file__).resolve().parents[2] / "desktop-ui" / "dist"
+_MAX_JSON_BODY_BYTES = 12 * 1024 * 1024  # 12 MB cap (allows 10 MB Whisper clips)
+_SESSION_COOKIE_NAME = "ioif_session"
+_ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 @dataclass
@@ -184,6 +192,10 @@ class GuiController:
                     "active_capabilities": list(self._active_caps),
                     "broker": self._broker.summary(),
                     "profiler": self._profiler.summary(),
+                    "dpapi_vault_available": is_dpapi_available(),
+                    "vault_key_count": (
+                        len(DpapiSecretVault().list_keys()) if is_dpapi_available() else 0
+                    ),
                 },
                 "voice": {
                     "whisper_ready": bool(os.environ.get("GROQ_API_KEY", "").strip()),
@@ -796,39 +808,151 @@ class GuiController:
 
 
 def make_server(
-    controller: GuiController, *, host: str = "127.0.0.1", port: int = 8765
+    controller: GuiController,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    auth_token: str | None = None,
 ) -> ThreadingHTTPServer:
-    """Create a localhost-only ThreadingHTTPServer serving the Live Agent Control Center."""
+    """Create a hardened localhost-only ThreadingHTTPServer with Host/Origin/token guards."""
+    token = auth_token or secrets.token_urlsafe(32)
 
     class _Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             return
 
+        def _add_security_headers(self, *, set_session_cookie: bool = False) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if set_session_cookie:
+                self.send_header(
+                    "Set-Cookie",
+                    f"{_SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/",
+                )
+
         def _send_json(self, code: int, payload: dict[str, Any]) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self._add_security_headers()
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
+        def _host_allowed(self) -> bool:
+            raw_host = (self.headers.get("Host") or "").strip().lower()
+            if not raw_host:
+                return True
+            if raw_host.startswith("["):
+                bracket_end = raw_host.find("]")
+                hostname = raw_host[1:bracket_end] if bracket_end > 1 else ""
+            else:
+                hostname = raw_host.split(":", 1)[0]
+            return hostname in _ALLOWED_LOOPBACK_HOSTS
+
+        def _origin_allowed(self) -> bool:
+            origin = (self.headers.get("Origin") or "").strip().lower()
+            if not origin:
+                return True
+            if origin in {"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}:
+                return True
+            parsed = urllib.parse.urlparse(origin)
+            return parsed.scheme == "http" and (parsed.hostname or "") in _ALLOWED_LOOPBACK_HOSTS
+
+        def _is_authenticated(self) -> bool:
+            header_tok = (self.headers.get("X-IOIF-Token") or "").strip()
+            if header_tok and hmac.compare_digest(header_tok, token):
+                return True
+            auth_hdr = (self.headers.get("Authorization") or "").strip()
+            if auth_hdr.lower().startswith("bearer "):
+                bearer = auth_hdr[7:].strip()
+                if bearer and hmac.compare_digest(bearer, token):
+                    return True
+            cookie_hdr = self.headers.get("Cookie") or ""
+            if cookie_hdr:
+                jar = SimpleCookie()
+                try:
+                    jar.load(cookie_hdr)
+                except Exception:
+                    return False
+                morsel = jar.get(_SESSION_COOKIE_NAME)
+                if morsel and hmac.compare_digest(morsel.value, token):
+                    return True
+            return False
+
         def _read_json(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length", "0"))
+            raw_len = (self.headers.get("Content-Length") or "0").strip()
+            try:
+                length = int(raw_len)
+            except ValueError as exc:
+                raise ValueError("Invalid Content-Length header.") from exc
+            if length < 0:
+                raise ValueError("Negative Content-Length header.")
+            if length > _MAX_JSON_BODY_BYTES:
+                raise OverflowError(
+                    f"Request body exceeds {_MAX_JSON_BODY_BYTES // (1024 * 1024)} MB limit."
+                )
             raw = self.rfile.read(length) if length > 0 else b"{}"
             parsed = json.loads(raw.decode("utf-8"))
             return parsed if isinstance(parsed, dict) else {}
 
         def do_GET(self) -> None:
+            if not self._host_allowed():
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Forbidden Host header."})
+                return
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/app":
+                self.send_response(HTTPStatus.MOVED_PERMANENTLY)
+                self.send_header("Location", "/app/")
+                self._add_security_headers()
+                self.end_headers()
+                return
+            if parsed.path.startswith("/app/"):
+                if not _DESKTOP_DIST_DIR.is_dir():
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {"error": "desktop-ui/dist not built. Run npm run build in desktop-ui."},
+                    )
+                    return
+                rel_asset = parsed.path.removeprefix("/app/").lstrip("/") or "index.html"
+                root_resolved = _DESKTOP_DIST_DIR.resolve()
+                candidate = (root_resolved / rel_asset).resolve()
+                try:
+                    candidate.relative_to(root_resolved)
+                except ValueError:
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "Forbidden path"})
+                    return
+                if not candidate.is_file():
+                    candidate = root_resolved / "index.html"
+                import mimetypes
+
+                raw_asset = candidate.read_bytes()
+                ctype, _ = mimetypes.guess_type(candidate.name)
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", ctype or "application/octet-stream")
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+                self._add_security_headers(set_session_cookie=(candidate.name == "index.html"))
+                self.send_header("Content-Length", str(len(raw_asset)))
+                self.end_headers()
+                self.wfile.write(raw_asset)
+                return
             if parsed.path == "/":
                 live_html = _WEB_UI_PATH.read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
                 self.send_header("Pragma", "no-cache")
+                self._add_security_headers(set_session_cookie=True)
                 self.send_header("Content-Length", str(len(live_html)))
                 self.end_headers()
                 self.wfile.write(live_html)
+                return
+            if parsed.path.startswith("/api/") and not self._is_authenticated():
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {"error": "Unauthorized: open Control Center UI or pass X-IOIF-Token."},
+                )
                 return
             if parsed.path == "/api/state":
                 self._send_json(HTTPStatus.OK, controller.get_state())
@@ -889,6 +1013,18 @@ def make_server(
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
         def do_POST(self) -> None:
+            if not self._host_allowed():
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Forbidden Host header."})
+                return
+            if not self._origin_allowed():
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Forbidden Origin header."})
+                return
+            if not self._is_authenticated():
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {"error": "Unauthorized: open Control Center UI or pass X-IOIF-Token."},
+                )
+                return
             parsed = urllib.parse.urlparse(self.path)
             try:
                 body = self._read_json()
@@ -1001,10 +1137,14 @@ def make_server(
                     self._send_json(HTTPStatus.OK if ok else HTTPStatus.CONFLICT, {"ok": ok})
                     return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+            except OverflowError as exc:
+                self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": str(exc)})
             except Exception as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"{type(exc).__name__}: {exc}"})
 
-    return ThreadingHTTPServer((host, port), _Handler)
+    server = ThreadingHTTPServer((host, port), _Handler)
+    server.auth_token = token  # type: ignore[attr-defined]
+    return server
 
 
 def main() -> None:

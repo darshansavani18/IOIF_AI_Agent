@@ -132,8 +132,61 @@ class SandboxGuard:
             current = parent
 
 
+_SECRET_EXTENSIONS: Final[frozenset[str]] = frozenset(
+    {".pem", ".key", ".pfx", ".p12", ".kdbx", ".jks", ".keystore"}
+)
+_SECRET_FILENAMES: Final[frozenset[str]] = frozenset(
+    {
+        ".env",
+        "id_rsa",
+        "id_ed25519",
+        "id_ecdsa",
+        "id_dsa",
+        ".netrc",
+        "_netrc",
+        "credentials.json",
+    }
+)
+_ALLOWED_ENV_TEMPLATES: Final[frozenset[str]] = frozenset(
+    {".env.example", ".env.sample", ".env.template"}
+)
+_PROTECTED_CREDENTIAL_DIRS: Final[tuple[str, ...]] = (
+    "\\.ssh\\",
+    "\\.aws\\",
+    "\\.gnupg\\",
+    "\\.kube\\",
+    "\\.azure\\",
+    "\\google\\chrome\\user data\\",
+    "\\microsoft\\edge\\user data\\",
+    "\\brave-browser\\user data\\",
+    "\\mozilla\\firefox\\profiles\\",
+    "\\microsoft\\credentials\\",
+    "\\microsoft\\protect\\",
+    "\\microsoft\\crypto\\",
+)
+
+
+def _is_sensitive_secret_path(resolved: Path, norm_win: str) -> str | None:
+    """Return a short reason if `resolved` targets a secret file or credential directory."""
+    for frag in _PROTECTED_CREDENTIAL_DIRS:
+        if frag in norm_win or norm_win.endswith(frag.rstrip("\\")):
+            label = frag.strip("\\")
+            return f"Protected credential directory ({label})"
+
+    name = resolved.name.lower()
+    if name in _ALLOWED_ENV_TEMPLATES:
+        return None
+    if name in _SECRET_FILENAMES or name.startswith(".env."):
+        return f"Protected secret file ({resolved.name})"
+    if name.startswith("service-account") and name.endswith(".json"):
+        return f"Protected service-account key ({resolved.name})"
+    if resolved.suffix.lower() in _SECRET_EXTENSIONS:
+        return f"Protected cryptographic key file ({resolved.suffix.lower()})"
+    return None
+
+
 class HostPathGuard:
-    """Allows user-chosen paths across all drives while blocking OS/device hazards."""
+    """Allows user-chosen paths across all drives while blocking OS/device/secret hazards."""
 
     def __init__(self, default_cwd: Path | str) -> None:
         self._root = Path(os.path.realpath(Path(default_cwd).expanduser()))
@@ -167,6 +220,11 @@ class HostPathGuard:
                     raise SandboxViolationError(
                         f"Protected Windows OS path blocked for safety: {resolved}"
                     )
+
+        # Protect secret files, private keys, and browser/cloud credential stores.
+        secret_reason = _is_sensitive_secret_path(resolved, norm)
+        if secret_reason is not None:
+            raise SandboxViolationError(f"{secret_reason} blocked for safety: {resolved.name}")
         return resolved
 
     def ensure_within(self, candidate: Path | str, *, allow_root: bool = False) -> Path:

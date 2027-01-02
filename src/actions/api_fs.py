@@ -22,6 +22,7 @@ from actions.apps import (
     MESSAGING_ACTIONS,
     close_app,
     copy_file_to_clipboard,
+    download_image,
     focus_window,
     list_running_apps,
     open_app,
@@ -30,8 +31,10 @@ from actions.apps import (
     resolve_app_executable,
     run_vscode_file,
     search_web,
+    send_gmail_message,
     send_whatsapp_file,
     send_whatsapp_message,
+    set_wallpaper,
 )
 from actions.base import ActionResult
 from actions.universal_files import (
@@ -118,6 +121,8 @@ class ApiFsBackend:
             "open_url": self._open_url,
             "search_web": self._search_web,
             "play_youtube_video": self._play_youtube_video,
+            "download_image": self._download_image,
+            "set_wallpaper": self._set_wallpaper,
             "list_running_apps": self._list_running_apps,
             "focus_window": self._focus_window,
             "close_app": self._close_app,
@@ -125,6 +130,7 @@ class ApiFsBackend:
             "copy_file_to_clipboard": self._copy_file_to_clipboard,
             "send_whatsapp_message": self._send_whatsapp_message,
             "send_whatsapp_file": self._send_whatsapp_file,
+            "send_gmail_message": self._send_gmail_message,
             "stat_file": self._stat_file,
             "copy_file": self._copy_file,
             "move_file": self._move_file,
@@ -163,6 +169,20 @@ class ApiFsBackend:
         try:
             data = await asyncio.to_thread(handler, params)
             elapsed_ms = (time.perf_counter() - start) * 1000.0
+            # Strict Invariant I1: non-zero shell exit codes are REAL failures, NEVER ok=True!
+            if action == "run_command" and int(data.get("returncode", 0)) != 0:
+                detail = str(data.get("stderr") or data.get("stdout") or "").strip()[:500]
+                return ActionResult(
+                    ok=False,
+                    backend=BackendType.API,
+                    action=action,
+                    latency_ms=elapsed_ms,
+                    data=data,
+                    error=(
+                        f"Command exited with code {data['returncode']}"
+                        + (f": {detail}" if detail else "")
+                    ),
+                )
             return ActionResult(
                 ok=True,
                 backend=BackendType.API,
@@ -407,6 +427,38 @@ class ApiFsBackend:
         latest = bool(params.get("latest", False))
         return play_youtube_video(query, browser=browser, latest=latest)
 
+    def _download_image(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_apps_enabled()
+        query = str(params.get("query") or params.get("url") or "").strip()
+        if not query:
+            raise ValueError("Missing or empty parameter: 'query'")
+        raw_dir = str(params.get("save_dir") or "").strip()
+        save_to = str(params.get("save_to") or "").strip().lower()
+        if raw_dir:
+            target_dir = self._sandbox.ensure_within(raw_dir, allow_root=True)
+        elif save_to == "downloads":
+            target_dir = self._sandbox.ensure_within(Path.home() / "Downloads", allow_root=True)
+        elif save_to == "desktop":
+            target_dir = self._sandbox.ensure_within(Path.home() / "Desktop", allow_root=True)
+        else:
+            target_dir = self._sandbox.root
+        filename = str(params["filename"]).strip() if params.get("filename") else None
+        open_after = bool(params.get("open_after", False))
+        info = download_image(query, save_dir=target_dir, filename=filename, open_after=open_after)
+        info["rel_path"] = self._rel(Path(info["path"]))
+        return info
+
+    def _set_wallpaper(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_apps_enabled()
+        raw_path = str(params.get("path") or params.get("file_path") or "").strip()
+        if not raw_path:
+            raise ValueError("Missing or empty parameter: 'path'")
+        target = self._sandbox.ensure_within(raw_path)
+        style = str(params.get("style") or "fill").strip().lower()
+        info = set_wallpaper(target, style=style)
+        info["rel_path"] = self._rel(Path(info["path"]))
+        return info
+
     def _list_running_apps(self, params: dict[str, Any]) -> dict[str, Any]:
         self._require_apps_enabled()
         limit = max(1, min(150, int(params.get("limit", 60))))
@@ -482,6 +534,7 @@ class ApiFsBackend:
         phone = str(params["phone"]).strip() if params.get("phone") else None
         message = str(params.get("message", ""))
         send = bool(params.get("send", True))
+        reuse_chat = bool(params.get("reuse_chat", False))
         shortcut = str(params.get("shortcut", "ctrl+n"))
         return send_whatsapp_message(
             contact=contact,
@@ -489,7 +542,33 @@ class ApiFsBackend:
             message=message,
             hid=self._hid,
             send=send,
+            reuse_chat=reuse_chat,
             shortcut=shortcut,
+        )
+
+    def _send_gmail_message(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_apps_enabled()
+        click_only = bool(params.get("click_only", False))
+        to = str(params.get("to") or params.get("recipient") or params.get("email") or "").strip()
+        if not click_only and not to:
+            raise ValueError("Missing or empty parameter: 'to'")
+        subject = str(params.get("subject") or "").strip()
+        body = str(params.get("body") or params.get("message") or "")
+        browser = str(params["browser"]).strip() if params.get("browser") else "chrome"
+        send = bool(params.get("send", True))
+        if send and self._hid is None:
+            raise PermissionError(
+                "Keyboard/mouse control is disabled. Enable the 'Live Mouse/KB' checkbox to send "
+                "emails automatically (or set send=false to open a pre-filled draft)."
+            )
+        return send_gmail_message(
+            to=to,
+            subject=subject,
+            body=body,
+            browser=browser,
+            hid=self._hid,
+            send=send,
+            click_only=click_only,
         )
 
     def _run_command(self, params: dict[str, Any]) -> dict[str, Any]:

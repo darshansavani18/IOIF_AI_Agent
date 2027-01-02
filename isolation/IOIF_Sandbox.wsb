@@ -1,0 +1,25 @@
+<Configuration>
+  <VGpu>Enable</VGpu>
+  <Networking>Enable</Networking>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <MemoryInMB>4096</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>C:\Users\DHARM DARSHAN\.gemini\antigravity\scratch\ioif-desktop-os</HostFolder>
+      <SandboxFolder>C:\IOIF_App</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>D:\IOIF\gui_sandbox</HostFolder>
+      <SandboxFolder>C:\IOIF_Data</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <ProtectedClient>Enable</ProtectedClient>
+  <LogonCommand>
+    <Command>powershell.exe -NoExit -Command "Write-Host 'IOIF-Desktop Isolated Windows Sandbox Ready!' -ForegroundColor Green; Write-Host 'Code (READ-ONLY): C:\IOIF_App | Staging Data: C:\IOIF_Data'"</Command>
+  </LogonCommand>
+</Configuration>

@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Final
 
 _HOST_TO_SITE: Final[dict[str, str]] = {
+    "mail.google.com": "gmail",
     "youtube.com": "youtube",
     "youtu.be": "youtube",
     "wikipedia.org": "wikipedia",
@@ -104,6 +105,7 @@ class SessionMemory:
     last_search_query: str = ""
     last_search_site: str = ""
     last_whatsapp_contact: str = ""
+    last_email_recipient: str = ""
     last_file_path: str = ""
     last_instruction: str = ""
     last_answer: str = ""
@@ -117,6 +119,7 @@ class SessionMemory:
         self.last_search_query = ""
         self.last_search_site = ""
         self.last_whatsapp_contact = ""
+        self.last_email_recipient = ""
         self.last_file_path = ""
         self.last_instruction = ""
         self.last_answer = ""
@@ -225,6 +228,14 @@ class SessionMemory:
                     self.last_search_query = query
                 if browser:
                     self.active_browser = browser
+            elif action == "send_gmail_message":
+                recipient = str(params.get("to") or params.get("email") or "").strip()
+                if recipient:
+                    self.last_email_recipient = recipient
+                self.active_site = "gmail"
+                browser = str(params.get("browser") or "").strip().lower()
+                if browser:
+                    self.active_browser = browser
             elif action in {"send_whatsapp_message", "send_whatsapp_file"}:
                 contact = str(params.get("contact") or params.get("phone") or "").strip()
                 if contact:
@@ -233,6 +244,11 @@ class SessionMemory:
                 fp = str(params.get("file_path") or "").strip()
                 if fp:
                     self.last_file_path = fp
+            elif action == "download_image":
+                fp = str(output.get("rel_path") or output.get("path") or "").strip()
+                if fp:
+                    self.last_file_path = fp
+                self.active_site = str(output.get("source") or "bing_images")
             elif action in {"write_text", "write_file", "write_json", "read_file", "read_text"}:
                 fp = str(params.get("path") or "").strip()
                 if fp:
@@ -273,6 +289,7 @@ class SessionMemory:
             "last_search_query": self.last_search_query,
             "last_search_site": self.last_search_site,
             "last_whatsapp_contact": self.last_whatsapp_contact,
+            "last_email_recipient": self.last_email_recipient,
             "last_file_path": self.last_file_path,
             "last_instruction": self.last_instruction,
             "last_answer": self.last_answer,
@@ -298,6 +315,7 @@ class SessionMemory:
             last_search_query=str(raw.get("last_search_query") or ""),
             last_search_site=str(raw.get("last_search_site") or ""),
             last_whatsapp_contact=str(raw.get("last_whatsapp_contact") or ""),
+            last_email_recipient=str(raw.get("last_email_recipient") or ""),
             last_file_path=str(raw.get("last_file_path") or ""),
             last_instruction=str(raw.get("last_instruction") or ""),
             last_answer=str(raw.get("last_answer") or ""),
@@ -314,6 +332,7 @@ class SessionMemory:
             "last_search_query": self.last_search_query,
             "last_search_site": self.last_search_site,
             "last_whatsapp_contact": self.last_whatsapp_contact,
+            "last_email_recipient": self.last_email_recipient,
             "last_file_path": self.last_file_path,
             "last_instruction": self.last_instruction,
             "last_run_steps": [s.to_dict() for s in self.last_run_steps],

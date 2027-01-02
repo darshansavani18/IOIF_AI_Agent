@@ -47,7 +47,7 @@ _WA_FILE_RE = re.compile(
 #  - "whatsapp Dharm saying hi"
 _WA_SEND_RE = re.compile(
     r"^\s*(?:(?:open|launch|focus)\s+(?:the\s+)?whatsapp(?:\s+app(?:lication)?)?\s+(?:and|then)\s+)?"
-    r"(?:send|write|type|drop)\s+(?:a\s+)?(?:(?:message|msg|text)\s+)?"
+    r"(?:send|say|tell|write|type|drop)\s+(?:a\s+)?(?:(?:message|msg|text)\s+)?"
     r"[\"']?(?P<msg>.+?)[\"']?"
     r"(?:\s+(?:message|msg|text))?\s+to\s+(?P<target>[A-Za-z0-9 +\-_]{1,40}?)"
     r"(?:\s+(?:on|in|via)\s+whatsapp)?[.\s!।]*$",
@@ -336,8 +336,132 @@ _IRREVERSIBLE_FAST_ACTIONS = frozenset(
         "close_app",
         "send_whatsapp_message",
         "send_whatsapp_file",
+        "send_gmail_message",
     }
 )
+
+_EMAIL_ADDR_RE = re.compile(r"\b([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b")
+_GMAIL_INTENT_RE = re.compile(
+    r"\b(?:gmail|e-?mail|mail|draft\s+(?:an?\s+)?(?:e-?mail|mail))\b", re.IGNORECASE
+)
+_TRAILING_BROWSER_RE = re.compile(
+    r"\s+(?:in|on|using)\s+(?P<browser>chrome|edge|firefox|brave)\s*$", re.IGNORECASE
+)
+_SUBJ_BODY_SPLIT_RE = re.compile(
+    r"^\s*(?:with\s+)?subject\s+[\"']?(?P<subject>.+?)[\"']?"
+    r"\s+(?:and\s+(?:send|write|tell)\s+(?:him|her|them)\s+|with\s+(?:message|body|text)\s+|"
+    r"saying\s+|body\s*[:\s]\s*|message\s*[:\s]\s*|text\s*[:\s]\s*)"
+    r"[\"']?(?P<body>.+?)[\"']?\s*$",
+    re.IGNORECASE,
+)
+_BODY_CONNECTOR_RE = re.compile(
+    r"^\s*(?:and\s+(?:send|write|tell)\s+(?:him|her|them)(?:\s+that)?\s+|"
+    r"and\s+say\s+|with\s+(?:the\s+)?(?:message|body|text)\s+|"
+    r"saying(?:\s+that)?\s+|body\s*[:\s]\s*|message\s*[:\s]\s*|text\s*[:\s]\s*|:\s*|that\s+)",
+    re.IGNORECASE,
+)
+
+
+_CLICK_SEND_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:please\s+|now\s+)?(?:"
+    r"(?:click|press|hit|tap)\s+(?:the\s+)?(?:blue\s+)?send(?:\s+(?:button|icon|it))?"
+    r"|send\s+(?:it|now|that|this|the\s+(?:e-?mail|mail)|draft)"
+    r")[.\s!।]*$",
+    re.IGNORECASE,
+)
+
+
+_WA_FOLLOWUP_SAY_RE = re.compile(
+    r"^\s*(?:please\s+|now\s+)?(?:"
+    r"(?:say|tell|reply|text|send|write)\s+(?:him|her|them)(?:\s+that)?\s+"
+    r"|say\s+|send\s+|reply\s+"
+    r")[\"']?(?P<msg>.+?)[\"']?[.\s!।]*$",
+    re.IGNORECASE,
+)
+
+_GMAIL_FOLLOWUP_RE = re.compile(
+    r"^\s*(?:please\s+|now\s+)?(?:send\s+(?:another|one\s+more)\s+(?:e-?mail|mail)|"
+    r"(?:e-?mail|mail)\s+(?:him|her|them)(?:\s+again)?)"
+    r"(?:\s+(?:with\s+)?subject\s+[\"']?(?P<subject>.+?)[\"']?)?"
+    r"\s+(?:saying|with\s+(?:message|body|text)|and\s+(?:say|send|write)|body|message|:)\s*"
+    r"[\"']?(?P<body>.+?)[\"']?[.\s!।]*$",
+    re.IGNORECASE,
+)
+
+_DOWNLOAD_IMAGE_RE = re.compile(
+    r"^\s*(?:please\s+|now\s+)?(?:download|save|fetch|get|grab)\s+"
+    r"(?:me\s+)?(?:(?:any|some|one|the|an?)\s+)?"
+    r"(?P<query>.+?)\s+"
+    r"(?:image|photo|picture|pic|wallpaper|poster)"
+    r"(?:\s+(?:from|in|on|using)\s+(?:the\s+)?(?:google(?:\s+images)?|chrome|edge|firefox|brave|bing|web|internet))?"
+    r"(?:\s+(?:to|in|into|on)\s+(?:my\s+)?(?P<dest>downloads|desktop))?"
+    r"(?:\s+(?:from|in|on|using)\s+(?:the\s+)?(?:google(?:\s+images)?|chrome|edge|firefox|brave|bing|web|internet))?"
+    r"(?:\s+and\s+(?P<open>open|show|view)(?:\s+it)?)?[.\s!।]*$",
+    re.IGNORECASE,
+)
+
+
+_WALLPAPER_SET_RE = re.compile(
+    r"^\s*(?:please\s+|now\s+)?(?:set|make|use|apply|change|put)\s+"
+    r"(?:(?:this|that|the|it|last|downloaded)\s+)*"
+    r"(?:image|photo|picture|pic|wallpaper|file|it|this|that)?\s*"
+    r"(?:as|to|for|on)?\s*(?:my\s+|the\s+)?"
+    r"(?:desktop\s+|pc\s+|windows\s+|screen\s+)?(?:wallpaper|background)"
+    r"(?:\s+(?:style\s+)?(?P<style>fill|fit|stretch|tile|center|span))?[.\s!।]*$",
+    re.IGNORECASE,
+)
+
+
+def _parse_gmail_command(text: str) -> dict[str, Any] | None:
+    """Parse natural email commands into `{to, subject, body, browser, send}`."""
+    if not _GMAIL_INTENT_RE.search(text):
+        return None
+    m_email = _EMAIL_ADDR_RE.search(text)
+    if not m_email:
+        return None
+    to_addr = m_email.group(1).strip().rstrip(".,;!")
+    # Ignore pure file-sharing requests mentioning email inside a filename/path.
+    if re.search(r"\bwhatsapp\b", text, re.IGNORECASE):
+        return None
+
+    low = text.lower()
+    is_draft = bool(re.search(r"\b(?:draft|compose\s+only|don'?t\s+send)\b", low))
+    after = text[m_email.end() :].strip().rstrip(".!?।").strip()
+
+    browser = "chrome"
+    m_br = _TRAILING_BROWSER_RE.search(after)
+    if m_br:
+        browser = m_br.group("browser").lower()
+        after = after[: m_br.start()].strip().rstrip(".!?।").strip()
+    else:
+        m_br_pre = re.search(r"\b(?:in|on|using)\s+(chrome|edge|firefox|brave)\b", low)
+        if m_br_pre:
+            browser = m_br_pre.group(1).lower()
+
+    subject = ""
+    body = ""
+    m_sb = _SUBJ_BODY_SPLIT_RE.match(after)
+    if m_sb:
+        subject = m_sb.group("subject").strip().strip("\"'")
+        body = m_sb.group("body").strip().strip("\"'")
+    else:
+        # Handle "subject Foo" only (no body).
+        m_subj_only = re.match(r"^\s*(?:with\s+)?subject\s+[\"']?(.+?)[\"']?\s*$", after, re.I)
+        if m_subj_only:
+            subject = m_subj_only.group(1).strip()
+        else:
+            cleaned_after = _BODY_CONNECTOR_RE.sub("", after).strip().strip("\"'")
+            body = cleaned_after
+
+    if not body and not subject:
+        return None
+    return {
+        "to": to_addr,
+        "subject": subject,
+        "body": body,
+        "browser": browser,
+        "send": not is_draft,
+    }
 
 # Simple app launch: "open chrome", "launch notepad", "open calculator"
 _KNOWN_APP_NAMES: dict[str, str] = {
@@ -414,9 +538,51 @@ def _has(
     return action in available_actions.get(backend, frozenset())
 
 
+_INDIC_SENTENCE_TAIL_WORDS = frozenset(
+    {
+        "chu", "che", "chhu", "chhe", "kahu", "kav", "kevu", "ke", "nathi", "nay", "nai",
+        "karis", "karu", "kare", "kari", "hata", "hato", "hatu", "hati", "hai", "hain",
+        "ho", "hu", "hoon", "tha", "thi", "the", "raha", "rahi", "rahe", "yaar", "bro",
+    }
+)
+
+
+def _looks_like_contact_target(raw_target: str, *, active_contact: str = "") -> bool:
+    """Distinguish real recipient names ('Dharm', 'Dharma', 'Yash Rathod') from Gujarati/Hindi
+    slang clauses containing 'to' (e.g. 'say ha aem j to kav chu')."""
+    t = raw_target.strip()
+    if not t:
+        return False
+    low = t.lower()
+    if active_contact and low == active_contact.strip().lower():
+        return True
+    if _is_phone(t):
+        return True
+    words = low.split()
+    if len(words) > 3:
+        return False
+    if any(w in _INDIC_SENTENCE_TAIL_WORDS for w in words):
+        return False
+    return low not in {
+        "whatsapp",
+        "app",
+        "chrome",
+        "edge",
+        "gmail",
+        "him",
+        "her",
+        "them",
+    } and not bool(re.search(r"\b(wallpaper|image|photo|downloads|desktop|pdf|file)\b", low))
+
+
 def _is_phone(target: str) -> bool:
     digits = re.sub(r"[^\d]", "", target)
     return len(digits) >= 8 and not re.search(r"[A-Za-z]", target)
+
+
+def _is_image_path(raw_path: str) -> bool:
+    low = raw_path.strip().lower()
+    return low.endswith((".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif"))
 
 
 def is_repeat_command(instruction: str) -> bool:
@@ -544,7 +710,12 @@ def try_route_fast_action(
             return FastActionPlan(
                 backend=BackendType.API,
                 action="search_web",
-                params={"query": mem.last_search_query, "site": site_name, "browser": browser},
+                params={
+                    "query": mem.last_search_query,
+                    "site": site_name,
+                    "browser": browser,
+                    "same_tab": "new tab" not in low,
+                },
                 risk_tier=RiskTier.REVERSIBLE,
                 thought=(
                     f"Follow-up site redirect using action memory: searching "
@@ -562,7 +733,12 @@ def try_route_fast_action(
             return FastActionPlan(
                 backend=BackendType.API,
                 action="search_web",
-                params={"query": mem.last_search_query, "site": site_name, "browser": browser},
+                params={
+                    "query": mem.last_search_query,
+                    "site": site_name,
+                    "browser": browser,
+                    "same_tab": "new tab" not in low,
+                },
                 risk_tier=RiskTier.REVERSIBLE,
                 thought=(
                     f"Follow-up Indic site redirect using action memory: "
@@ -734,7 +910,62 @@ def try_route_fast_action(
                         summary=f"Opened {mapped_app}.",
                     )
 
-    # 1) WhatsApp file sharing & text messaging (only when whatsapp is explicitly mentioned).
+    # 1) Gmail compose & send (URL-first + blue Send button click, zero pixel guessing!).
+    if _has(available_actions, BackendType.API, "send_gmail_message"):
+        if (
+            mem is not None
+            and (mem.active_site == "gmail" or mem.last_email_recipient)
+            and _CLICK_SEND_FOLLOWUP_RE.match(text)
+        ):
+            rec = mem.last_email_recipient or "current Gmail draft"
+            return FastActionPlan(
+                backend=BackendType.API,
+                action="send_gmail_message",
+                params={
+                    "to": mem.last_email_recipient,
+                    "browser": mem.active_browser or "chrome",
+                    "send": True,
+                    "click_only": True,
+                },
+                risk_tier=RiskTier.IRREVERSIBLE,
+                thought=(
+                    f"Follow-up Gmail Send button click for {rec!r} "
+                    "(locates blue Send pill and verifies it closes)."
+                ),
+                summary=f"Clicked Gmail Send button for {rec}.",
+            )
+        gmail_params = _parse_gmail_command(text)
+        if gmail_params is None and mem is not None and mem.last_email_recipient:
+            m_gf = _GMAIL_FOLLOWUP_RE.match(text)
+            if m_gf:
+                gmail_params = {
+                    "to": mem.last_email_recipient,
+                    "subject": (m_gf.group("subject") or "").strip(),
+                    "body": m_gf.group("body").strip(),
+                    "browser": mem.active_browser or "chrome",
+                    "send": True,
+                }
+        if gmail_params is not None:
+            verb_word = "Send" if gmail_params["send"] else "Draft"
+            subj_note = (
+                f" (subject: {gmail_params['subject']!r})" if gmail_params["subject"] else ""
+            )
+            return FastActionPlan(
+                backend=BackendType.API,
+                action="send_gmail_message",
+                params=gmail_params,
+                risk_tier=RiskTier.IRREVERSIBLE,
+                thought=(
+                    f"Official Gmail compose URL + blue Send button click to "
+                    f"{gmail_params['to']!r} (zero pixel guessing, post-click verified)."
+                ),
+                summary=(
+                    f"{verb_word} email to {gmail_params['to']}{subj_note}: "
+                    f"{gmail_params['body']!r}."
+                ),
+            )
+
+    # 1b) WhatsApp file sharing & text messaging (only when whatsapp is explicitly mentioned).
     if "whatsapp" in low:
         if _has(available_actions, BackendType.API, "send_whatsapp_file"):
             m_file = _WA_FILE_RE.match(text)
@@ -784,16 +1015,104 @@ def try_route_fast_action(
                         params["phone"] = target
                     else:
                         params["contact"] = target
+                        if (
+                            mem is not None
+                            and mem.last_whatsapp_contact
+                            and mem.last_whatsapp_contact.strip().lower() == target.lower()
+                        ):
+                            params["reuse_chat"] = True
+                    reused = bool(params.get("reuse_chat"))
                     return FastActionPlan(
                         backend=BackendType.API,
                         action="send_whatsapp_message",
                         params=params,
                         risk_tier=RiskTier.IRREVERSIBLE,
-                        thought=f"Keyboard-first WhatsApp send to {target!r} (provider-agnostic).",
+                        thought=(
+                            f"Direct active-chat WhatsApp send to {target!r} "
+                            "(skipping redundant search)."
+                            if reused
+                            else f"Keyboard-first WhatsApp send to {target!r} (provider-agnostic)."
+                        ),
                         summary=(
                             f"{'Drafted' if draft else 'Sent'} WhatsApp message "
                             f"{msg!r} to {target}."
                         ),
+                    )
+
+    # 1c) WhatsApp active-chat contact switch OR follow-up (when WhatsApp is active_app).
+    if (
+        mem is not None
+        and mem.last_whatsapp_contact
+        and mem.active_app.lower() == "whatsapp"
+        and "gmail" not in low
+        and "email" not in low
+        and "mail" not in low
+        and "youtube" not in low
+        and "@" not in text
+        and _has(available_actions, BackendType.API, "send_whatsapp_message")
+    ):
+        # First check explicit recipient switch WITHOUT requiring the word 'whatsapp'!
+        # e.g. "Say hello to Dharma." -> MUST switch to Dharma (NEVER reuse Yash Rathod!).
+        # Distinguishes real names from Gujarati slang like "say ha aem j to kav chu".
+        m_switch = _WA_SEND_RE.match(text)
+        switched_to_contact = False
+        if m_switch:
+            msg_sw = m_switch.group("msg").strip()
+            target_sw = m_switch.group("target").strip()
+            if msg_sw and _looks_like_contact_target(
+                target_sw, active_contact=mem.last_whatsapp_contact
+            ):
+                switched_to_contact = True
+                same_contact = target_sw.lower() == mem.last_whatsapp_contact.strip().lower()
+                params_sw: dict[str, Any] = {"message": msg_sw, "send": True}
+                if _is_phone(target_sw):
+                    params_sw["phone"] = target_sw
+                else:
+                    params_sw["contact"] = target_sw
+                    if same_contact:
+                        params_sw["reuse_chat"] = True
+                return FastActionPlan(
+                    backend=BackendType.API,
+                    action="send_whatsapp_message",
+                    params=params_sw,
+                    risk_tier=RiskTier.IRREVERSIBLE,
+                    thought=(
+                        f"Active WhatsApp chat reuse to {target_sw!r} (same contact)."
+                        if same_contact
+                        else f"Switching WhatsApp chat to new recipient {target_sw!r} "
+                        "(Ctrl+N search — never leaking into previous chat!)."
+                    ),
+                    summary=f"Sent WhatsApp message {msg_sw!r} to {target_sw}.",
+                )
+
+        # Pure recipient-less follow-up ONLY ("say ha hal byy", "say ha aem j to kav chu").
+        # NEVER swallow commands explicitly ending with "on whatsapp" or matched as a contact!
+        if not switched_to_contact and not re.search(r"\b(?:on|in|via)\s+whatsapp\b", low):
+            m_waf = _WA_FOLLOWUP_SAY_RE.match(text)
+            if m_waf:
+                msg_f = m_waf.group("msg").strip()
+                if (
+                    msg_f
+                    and msg_f.lower()
+                    not in {"button", "send button", "it", "this", "that", "again"}
+                    and not re.search(r"\b(wallpaper|image|photo|file|pdf)\b", msg_f, re.I)
+                ):
+                    contact_f = mem.last_whatsapp_contact
+                    return FastActionPlan(
+                        backend=BackendType.API,
+                        action="send_whatsapp_message",
+                        params={
+                            "contact": contact_f,
+                            "message": msg_f,
+                            "send": True,
+                            "reuse_chat": True,
+                        },
+                        risk_tier=RiskTier.IRREVERSIBLE,
+                        thought=(
+                            f"Active WhatsApp chat reuse: typing directly to {contact_f!r} "
+                            "(no Ctrl+N or contact re-search)."
+                        ),
+                        summary=f"Sent WhatsApp message {msg_f!r} to {contact_f}.",
                     )
 
     # 2) Simple screenshot request.
@@ -818,7 +1137,50 @@ def try_route_fast_action(
             summary="Listed currently open desktop windows.",
         )
 
-    # 4) Play/open actual YouTube video directly (/watch?v=...) OR search page.
+    # 4) Set desktop wallpaper (uses explicit path or last_file_path from SessionMemory!).
+    if _has(available_actions, BackendType.API, "set_wallpaper"):
+        m_wp = _WALLPAPER_SET_RE.match(text)
+        if m_wp and mem is not None and mem.last_file_path:
+            style = (m_wp.group("style") or "fill").lower()
+            if _is_image_path(mem.last_file_path):
+                return FastActionPlan(
+                    backend=BackendType.API,
+                    action="set_wallpaper",
+                    params={"path": mem.last_file_path, "style": style},
+                    risk_tier=RiskTier.REVERSIBLE,
+                    thought=(
+                        f"Native Win32 SystemParametersInfoW wallpaper apply for "
+                        f"{mem.last_file_path!r} (registry-verified, zero PowerShell quoting)."
+                    ),
+                    summary=f"Set {mem.last_file_path} as your desktop wallpaper ({style}).",
+                )
+
+    # 4b) Play/open actual YouTube video directly (/watch?v=...) OR download image directly.
+    if _has(available_actions, BackendType.API, "download_image"):
+        m_img = _DOWNLOAD_IMAGE_RE.match(text)
+        if m_img:
+            q_img = m_img.group("query").strip().strip("\"'").strip()
+            # Clean leading articles/adjectives like "hd" / "cool" only if empty check passes.
+            if q_img and len(q_img) >= 2 and q_img.lower() not in {"this", "that", "it"}:
+                p_img: dict[str, Any] = {"query": q_img}
+                dest = (m_img.group("dest") or "").strip().lower()
+                if dest in {"downloads", "desktop"}:
+                    p_img["save_to"] = dest
+                if m_img.group("open"):
+                    p_img["open_after"] = True
+                dest_label = dest.title() if dest else "sandbox"
+                return FastActionPlan(
+                    backend=BackendType.API,
+                    action="download_image",
+                    params=p_img,
+                    risk_tier=RiskTier.REVERSIBLE,
+                    thought=(
+                        f"Direct SSRF-safe image search & download for {q_img!r} "
+                        "(Bing Images + Wikimedia Commons, magic-byte verified, zero pixel clicks)."
+                    ),
+                    summary=f"Downloaded {q_img} image to {dest_label}.",
+                )
+
     if _has(available_actions, BackendType.API, "play_youtube_video"):
         m_play = _EN_PLAY_YT_RE.match(text) or _EN_PLAY_YT_ALT_RE.match(text)
         if m_play:
@@ -916,7 +1278,7 @@ def try_route_fast_action(
         m_en_g = _EN_GOOGLE_SEARCH_RE.match(text)
         if m_en_g and _has(available_actions, BackendType.API, "search_web"):
             raw_q = m_en_g.group("query")
-            same_tab = _wants_same_tab(text)
+            wants_new_tab = "new tab" in low
             query = _clean_search_query(raw_q)
             if query and not re.search(r"\b(file|folder|dir|disk|pc|computer|whatsapp)\b", low):
                 explicit_google = bool(re.search(r"^\s*google\b|\bon\s+google\b", low))
@@ -927,6 +1289,14 @@ def try_route_fast_action(
                 )
                 browser = (
                     mem.active_browser if (mem is not None and mem.active_browser) else "chrome"
+                )
+                # Automatically reuse the active Chrome tab when searching on the same open site!
+                same_tab = _wants_same_tab(text) or (
+                    not wants_new_tab
+                    and mem is not None
+                    and bool(mem.active_site)
+                    and mem.active_site == target_site
+                    and target_site in {"youtube", "wikipedia", "github", "google"}
                 )
                 sw_params: dict[str, Any] = {
                     "query": query,

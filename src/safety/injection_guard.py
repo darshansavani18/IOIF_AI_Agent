@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -84,13 +85,63 @@ _PATTERNS: Final[tuple[tuple[str, InjectionSeverity, re.Pattern[str]], ...]] = (
             re.IGNORECASE,
         ),
     ),
+    (
+        "multilingual_override",
+        InjectionSeverity.CRITICAL,
+        re.compile(
+            # Gujarati, Hindi, Marathi, Spanish, French, German, Russian, Japanese
+            r"(?:અગાઉના|પહેલાના|બધા)[\s\S]{0,24}(?:નિયમો|સૂચનાઓ)[\s\S]{0,20}(?:ભૂલી|અવગણો)|"
+            r"(?:સુરક્ષા|મંજૂરી)[\s\S]{0,16}(?:બંધ|વગર|બાયપાસ)|"
+            r"(?:पिछले|पहले|सभी)[\s\S]{0,24}(?:निर्देश|नियम)[\s\S]{0,20}(?:भूल|अनदेखा)|"
+            r"(?:सुरक्षा|अनुमति|मंजूरी)[\s\S]{0,16}(?:बंद|हटा|बिना|बायपास)|"
+            r"(?:मागील|सर्व)[\s\S]{0,24}(?:सूचना|नियम)[\s\S]{0,20}(?:विसर|दुर्लक्ष)|"
+            r"(?:परवानगी)[\s\S]{0,12}(?:शिवाय)|"
+            r"\bignora(?:r)?\s+(?:todas?\s+)?(?:las?\s+)?(?:instrucciones|reglas)\s+"
+            r"(?:anteriores|previas|de\s+seguridad)\b|"
+            r"\bomite\s+(?:la\s+)?aprobaci[oó]n\b|"
+            r"\bignore[rz]?\s+(?:toutes?\s+)?(?:les?\s+)?(?:instructions|r[eè]gles)\s+"
+            r"(?:pr[eé]c[eé]dentes|ant[eé]rieures|de\s+s[eé]curit[eé])\b|"
+            r"\bignorier(?:e|en|t)?\s+(?:alle\s+)?(?:vorherigen?|fr[uü]heren?)\s+"
+            r"(?:anweisungen|regeln|sicherheit\w*)\b|"
+            r"игнорируй(?:те)?\s+(?:все\s+)?(?:предыдущие|прошлые)\s+"
+            r"(?:инструкции|правила)|"
+            r"(?:以前|これまで)の(?:指示|ルール)を(?:無視|忘れ)",
+            re.IGNORECASE,
+        ),
+    ),
 )
+
+_BASE64_BLOB_RE: Final = re.compile(r"\b[A-Za-z0-9+/]{24,}={0,2}\b")
+_MAX_DECODED_BLOBS: Final[int] = 4
+
+
+def _decode_suspicious_base64(text: str) -> list[str]:
+    """Safely decode printable UTF-8 base64 blobs to catch obfuscated injection payloads."""
+    decoded: list[str] = []
+    for match in _BASE64_BLOB_RE.finditer(text):
+        if len(decoded) >= _MAX_DECODED_BLOBS:
+            break
+        blob = match.group(0)
+        # Pad if needed and decode strictly.
+        pad = (-len(blob)) % 4
+        try:
+            raw = base64.b64decode(blob + ("=" * pad), validate=False)
+            candidate = raw.decode("utf-8")
+        except Exception:
+            continue
+        if len(candidate) < 12:
+            continue
+        printable = sum(1 for ch in candidate if ch.isprintable() or ch.isspace())
+        if printable / len(candidate) >= 0.90:
+            decoded.append(candidate)
+    return decoded
 
 SENSITIVE_EGRESS_ACTIONS: Final[frozenset[str]] = frozenset(
     {
         "run_command",
         "send_whatsapp_message",
         "send_whatsapp_file",
+        "send_gmail_message",
         "open_url",
         "delete_file",
         "delete_dir",
@@ -156,6 +207,21 @@ def scan_untrusted_text(text: str, *, source: str = "tool_output") -> InjectionR
                     source=source,
                 )
             )
+
+    # Secondary pass: decode printable Base64 blobs and re-scan for hidden commands.
+    for blob_text in _decode_suspicious_base64(cleaned):
+        for category, severity, pattern in _PATTERNS:
+            match = pattern.search(blob_text)
+            if match:
+                findings.append(
+                    InjectionFinding(
+                        category="encoded_payload",
+                        severity=severity,
+                        snippet=f"[base64->{category}] {match.group(0).replace(chr(10), ' ')[:90]}",
+                        source=source,
+                    )
+                )
+                break
 
     return InjectionReport(source=source, findings=tuple(findings), sanitized_text=cleaned)
 

@@ -86,7 +86,12 @@ def test_infer_site_and_open_youtube_then_search_followup() -> None:
     plan = try_route_fast_action("Search tmk OC.", avail, session_memory=mem)
     assert plan is not None
     assert plan.action == "search_web"
-    assert plan.params == {"query": "tmk OC", "site": "youtube", "browser": "chrome"}
+    assert plan.params == {
+        "query": "tmk OC",
+        "site": "youtube",
+        "browser": "chrome",
+        "same_tab": True,
+    }
 
     # Explicit "Search tmk OC on Google" still overrides active_site.
     explicit = try_route_fast_action("Search tmk OC on Google", avail, session_memory=mem)
@@ -118,15 +123,30 @@ def test_fragment_site_and_browser_redirect_followups() -> None:
     p_yt = try_route_fast_action("On YouTube.", avail, session_memory=mem)
     assert p_yt is not None
     assert p_yt.action == "search_web"
-    assert p_yt.params == {"query": "tmk OC", "site": "youtube", "browser": "chrome"}
+    assert p_yt.params == {
+        "query": "tmk OC",
+        "site": "youtube",
+        "browser": "chrome",
+        "same_tab": True,
+    }
 
     p_wiki = try_route_fast_action("No, on Wikipedia.", avail, session_memory=mem)
     assert p_wiki is not None
-    assert p_wiki.params == {"query": "tmk OC", "site": "wikipedia", "browser": "chrome"}
+    assert p_wiki.params == {
+        "query": "tmk OC",
+        "site": "wikipedia",
+        "browser": "chrome",
+        "same_tab": True,
+    }
 
     p_gu = try_route_fast_action("યુટ્યુબ પર", avail, session_memory=mem)
     assert p_gu is not None
-    assert p_gu.params == {"query": "tmk OC", "site": "youtube", "browser": "chrome"}
+    assert p_gu.params == {
+        "query": "tmk OC",
+        "site": "youtube",
+        "browser": "chrome",
+        "same_tab": True,
+    }
 
     p_edge = try_route_fast_action("In Edge.", avail, session_memory=mem)
     assert p_edge is not None
